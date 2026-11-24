@@ -1,0 +1,60 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import type { HydratedDocument } from 'mongoose';
+
+export type MailboxStatus = 'active' | 'reconnect_required';
+
+/**
+ * A linked Microsoft account. It is both a sign-in identity (SSO) and the
+ * mailbox Sendora sends from via Microsoft Graph. Identity key is oid + tid.
+ */
+@Schema({ _id: false })
+export class MicrosoftAccount {
+  @Prop({ required: true }) oid!: string;
+  @Prop({ required: true }) tid!: string;
+  @Prop({ required: true, lowercase: true, trim: true }) email!: string;
+  @Prop({ default: '' }) displayName!: string;
+  @Prop({ type: [String], default: [] }) scopes!: string[];
+  @Prop({ type: String, default: 'active' }) status!: MailboxStatus;
+  @Prop({ required: true }) connectedAt!: Date;
+
+  // Encrypted with TokenCipherService; never selected by default.
+  @Prop({ select: false }) refreshTokenEnc?: string;
+  @Prop({ select: false }) accessTokenEnc?: string;
+  @Prop({ select: false }) accessTokenExpiresAt?: Date;
+}
+export const MicrosoftAccountSchema =
+  SchemaFactory.createForClass(MicrosoftAccount);
+
+@Schema({ timestamps: true, collection: 'users' })
+export class User {
+  @Prop({ required: true, unique: true, lowercase: true, trim: true })
+  email!: string;
+
+  @Prop({ required: true, trim: true, maxlength: 120 })
+  name!: string;
+
+  /** Absent for accounts created through Microsoft SSO only. */
+  @Prop({ select: false })
+  passwordHash?: string;
+
+  /** Readable flag for "has a password" without loading the hash. */
+  @Prop()
+  passwordSetAt?: Date;
+
+  @Prop({ type: MicrosoftAccountSchema })
+  microsoft?: MicrosoftAccount;
+
+  createdAt!: Date;
+  updatedAt!: Date;
+}
+
+export type UserDocument = HydratedDocument<User>;
+export const UserSchema = SchemaFactory.createForClass(User);
+
+UserSchema.index(
+  { 'microsoft.oid': 1, 'microsoft.tid': 1 },
+  {
+    unique: true,
+    partialFilterExpression: { 'microsoft.oid': { $exists: true } },
+  },
+);
