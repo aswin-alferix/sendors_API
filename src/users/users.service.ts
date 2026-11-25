@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { MicrosoftAccount, User, UserDocument } from './schemas/user.schema';
+import {
+  MicrosoftAccount,
+  SsoIdentity,
+  User,
+  UserDocument,
+} from './schemas/user.schema';
 
 export interface PublicUser {
   id: string;
@@ -56,6 +61,18 @@ export class UsersService {
 
   createLocal(data: { email: string; name: string; passwordHash: string }) {
     return this.users.create({ ...data, passwordSetAt: new Date() });
+  }
+
+  findBySsoIdentity(oid: string, tid: string) {
+    return this.users.findOne({ 'sso.oid': oid, 'sso.tid': tid }).exec();
+  }
+
+  createFromSso(data: { email: string; name: string; sso: SsoIdentity }) {
+    return this.users.create(data);
+  }
+
+  async linkSso(userId: string, sso: SsoIdentity) {
+    await this.users.updateOne({ _id: userId }, { $set: { sso } }).exec();
   }
 
   createFromMicrosoft(data: {

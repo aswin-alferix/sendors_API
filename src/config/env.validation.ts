@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import {
+  IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
@@ -79,6 +80,46 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsUrl({ require_tld: false })
   MS_REDIRECT_URI?: string;
+
+  /**
+   * Optional, comma-separated, e.g. "alferix.com". When set, Microsoft sign-in
+   * (/auth/msal-login) only admits these email domains, and password sign-up
+   * is refused for them, so nobody can pre-register a colleague's address.
+   */
+  @IsOptional()
+  @IsString()
+  SSO_ALLOWED_DOMAINS?: string;
+
+  /** Optional database name; overrides the one in MONGODB_URI (the UI used "sendora"). */
+  @IsOptional()
+  @IsString()
+  MONGODB_DB?: string;
+
+  /**
+   * Optional: Microsoft 365 sending (app-only Graph, client credentials).
+   * Sends from MAIL_SENDER_ADDRESS. The app needs the Graph *Application*
+   * permission Mail.Send with admin consent. Disabled when unset.
+   */
+  @IsOptional()
+  @IsString()
+  AZURE_AD_TENANT_ID?: string;
+
+  /** App used for mail; falls back to AZURE_AD_CLIENT_ID. */
+  @IsOptional()
+  @IsString()
+  MAIL_APP_CLIENT_ID?: string;
+
+  @IsOptional()
+  @IsString()
+  AZURE_AD_CLIENT_ID?: string;
+
+  @IsOptional()
+  @IsString()
+  AZURE_AD_CLIENT_SECRET?: string;
+
+  @IsOptional()
+  @IsEmail()
+  MAIL_SENDER_ADDRESS?: string;
 }
 
 export function validateEnv(config: Record<string, unknown>) {

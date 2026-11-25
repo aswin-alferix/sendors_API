@@ -25,6 +25,18 @@ export class MicrosoftAccount {
 export const MicrosoftAccountSchema =
   SchemaFactory.createForClass(MicrosoftAccount);
 
+/**
+ * Microsoft sign-in identity from MSAL (/auth/msal-login). Sign-in only: no
+ * tokens and no mailbox, unlike `microsoft` above. Identity key is oid + tid.
+ */
+@Schema({ _id: false })
+export class SsoIdentity {
+  @Prop({ required: true }) oid!: string;
+  @Prop({ required: true }) tid!: string;
+  @Prop({ required: true }) linkedAt!: Date;
+}
+export const SsoIdentitySchema = SchemaFactory.createForClass(SsoIdentity);
+
 @Schema({ timestamps: true, collection: 'users' })
 export class User {
   @Prop({ required: true, unique: true, lowercase: true, trim: true })
@@ -44,6 +56,9 @@ export class User {
   @Prop({ type: MicrosoftAccountSchema })
   microsoft?: MicrosoftAccount;
 
+  @Prop({ type: SsoIdentitySchema })
+  sso?: SsoIdentity;
+
   createdAt!: Date;
   updatedAt!: Date;
 }
@@ -57,4 +72,9 @@ UserSchema.index(
     unique: true,
     partialFilterExpression: { 'microsoft.oid': { $exists: true } },
   },
+);
+
+UserSchema.index(
+  { 'sso.oid': 1, 'sso.tid': 1 },
+  { unique: true, partialFilterExpression: { 'sso.oid': { $exists: true } } },
 );

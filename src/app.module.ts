@@ -9,7 +9,11 @@ import {
   validateEnv,
   type EnvironmentVariables,
 } from './config/env.validation';
+import { ContactsModule } from './contacts/contacts.module';
+import { EmailsModule } from './emails/emails.module';
 import { HealthController } from './health/health.controller';
+import { SignaturesModule } from './signatures/signatures.module';
+import { TemplatesModule } from './templates/templates.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -23,6 +27,7 @@ import { UsersModule } from './users/users.module';
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvironmentVariables, true>) => ({
         uri: config.get('MONGODB_URI', { infer: true }),
+        dbName: config.get('MONGODB_DB', { infer: true }),
         serverSelectionTimeoutMS: 5000,
       }),
     }),
@@ -31,6 +36,10 @@ import { UsersModule } from './users/users.module';
     CommonModule,
     UsersModule,
     AuthModule,
+    ContactsModule,
+    TemplatesModule,
+    SignaturesModule,
+    EmailsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

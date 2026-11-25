@@ -3,6 +3,13 @@ import type { CookieOptions, Request, Response } from 'express';
 export const ACCESS_COOKIE = 'sendora_at';
 export const REFRESH_COOKIE = 'sendora_rt';
 export const MS_STATE_COOKIE = 'sendora_ms_oauth';
+/**
+ * Non-secret, JS-readable hint that a refresh session exists. Lets the
+ * Next.js page guard tell "signed in, access token expired" from "signed out"
+ * (the refresh cookie itself is httpOnly and path-scoped to /api/auth).
+ * Never trusted for authorization — the API checks real tokens.
+ */
+export const SESSION_HINT_COOKIE = 'sendora_session';
 
 /** Refresh cookie is only sent to the endpoints that need it. */
 export const REFRESH_COOKIE_PATH = '/api/auth';
@@ -32,6 +39,12 @@ export function setSessionCookies(
     path: REFRESH_COOKIE_PATH,
     expires: tokens.refreshExpiresAt,
   });
+  res.cookie(SESSION_HINT_COOKIE, '1', {
+    secure,
+    sameSite: 'lax',
+    path: '/',
+    expires: tokens.refreshExpiresAt,
+  });
 }
 
 export function clearSessionCookies(res: Response, secure: boolean) {
@@ -40,6 +53,7 @@ export function clearSessionCookies(res: Response, secure: boolean) {
     ...baseCookieOptions(secure),
     path: REFRESH_COOKIE_PATH,
   });
+  res.clearCookie(SESSION_HINT_COOKIE, { secure, sameSite: 'lax', path: '/' });
 }
 
 export function readCookie(req: Request, name: string): string | undefined {

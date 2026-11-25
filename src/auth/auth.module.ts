@@ -10,6 +10,7 @@ import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { MicrosoftController } from './microsoft/microsoft.controller';
 import { MicrosoftOAuthService } from './microsoft/microsoft-oauth.service';
+import { MsalTokenService } from './msal/msal-token.service';
 import { Session, SessionSchema } from './sessions/session.schema';
 import { SessionsService } from './sessions/sessions.service';
 
@@ -31,6 +32,7 @@ import { SessionsService } from './sessions/sessions.service';
     AuthService,
     SessionsService,
     MicrosoftOAuthService,
+    MsalTokenService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
   /** MicrosoftOAuthService.getAccessToken() is used by the sending pipeline. */

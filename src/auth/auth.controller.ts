@@ -22,6 +22,7 @@ import {
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
 import { LoginDto } from './dto/login.dto';
+import { MsalLoginDto } from './dto/msal-login.dto';
 import { RegisterDto } from './dto/register.dto';
 
 const STRICT = { default: { limit: 10, ttl: 60_000 } };
@@ -61,6 +62,24 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { user, session } = await this.auth.login(dto, clientMeta(req));
+    setSessionCookies(res, session, this.secureCookies);
+    return { user };
+  }
+
+  /** Microsoft sign-in: the browser signs in with MSAL and sends the ID token here. */
+  @Public()
+  @Throttle(STRICT)
+  @HttpCode(200)
+  @Post('msal-login')
+  async msalLogin(
+    @Body() dto: MsalLoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { user, session } = await this.auth.msalLogin(
+      dto.idToken,
+      clientMeta(req),
+    );
     setSessionCookies(res, session, this.secureCookies);
     return { user };
   }
