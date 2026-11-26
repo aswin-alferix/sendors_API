@@ -28,6 +28,7 @@ describe('SendService', () => {
   const signatures = { defaultContent: jest.fn() };
   const emails = { log: jest.fn() };
   const sender = { send: jest.fn() };
+  const files = { getMany: jest.fn() };
   const graph = { config: { senderAddress: 'noreply@alferix.com' } as unknown };
   let service: SendService;
 
@@ -45,12 +46,14 @@ describe('SendService', () => {
     ]);
     signatures.defaultContent.mockResolvedValue('');
     sender.send.mockResolvedValue({ ok: true, status: 202 });
+    files.getMany.mockResolvedValue([]);
     service = new SendService(
       contacts as any,
       signatures as any,
       emails as any,
       sender as any,
       graph as any,
+      files as any,
     );
   });
 
@@ -164,5 +167,56 @@ describe('SendService', () => {
     expect(email.html).toContain('Regards');
     expect(email.html).toContain('[Start Date]');
     expect(creds).toEqual(expect.objectContaining({ apiKey: undefined }));
+  });
+
+  describe('attachments', () => {
+    const IMG = '11111111-2222-4333-8444-555555555555';
+    const PDF = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+    const file = (id: string, contentType: string, bytes = 10) => ({
+      id,
+      filename: id === IMG ? 'logo.png' : 'brochure.pdf',
+      contentType,
+      size: bytes,
+      url: `/api/files/${id}`,
+      data: Buffer.alloc(bytes, 1),
+    });
+
+    it('attaches chosen files and sends body images inline as cid:', async () => {
+      files.getMany.mockResolvedValue([
+        file(IMG, 'image/png'),
+        file(PDF, 'application/pdf'),
+      ]);
+      await service.send(
+        'u1',
+        makeDto({
+          html: `<p>Hi</p><img src="http://localhost:3000/api/files/${IMG}">`,
+          attachmentIds: [PDF],
+        }),
+      );
+      expect(files.getMany).toHaveBeenCalledWith('u1', [PDF, IMG]);
+      const [, email] = sender.send.mock.calls[0];
+      expect(email.html).toContain(`src="cid:${IMG}"`);
+      expect(email.attachments).toEqual([
+        expect.objectContaining({ filename: 'brochure.pdf' }),
+        expect.objectContaining({ filename: 'logo.png', contentId: IMG }),
+      ]);
+      expect(email.attachments[0].contentId).toBeUndefined();
+      // History keeps the app URL so it still renders in Sendora.
+      expect(emails.log.mock.calls[0][0].body).toContain(`/api/files/${IMG}`);
+    });
+
+    it('rejects a missing attachment and oversized totals for Microsoft 365', async () => {
+      await expect(
+        service.send('u1', makeDto({ attachmentIds: [PDF] })),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      files.getMany.mockResolvedValue([
+        file(PDF, 'application/pdf', 4 * 1024 * 1024),
+      ]);
+      await expect(
+        service.send('u1', makeDto({ attachmentIds: [PDF] })),
+      ).rejects.toThrow(/Microsoft 365 allows 3.0 MB/);
+      expect(sender.send).not.toHaveBeenCalled();
+    });
   });
 });

@@ -11,6 +11,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import type { RequestUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/roles';
 import {
   ListEmailsQueryDto,
   ProviderCredentialsDto,
@@ -24,6 +25,7 @@ import { SendService } from './send.service';
  * Paths match the old Next.js routes (/api/emails, /api/send, /api/mail/test)
  * so the UI calls them unchanged through its /api proxy.
  */
+@Roles('admin')
 @Controller()
 export class EmailsController {
   constructor(

@@ -2,6 +2,15 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import type { HydratedDocument } from 'mongoose';
 import { CONTENT_SCHEMA_OPTIONS, newId } from '../common/api-doc';
 
+/** A file attached to every email sent from this template. */
+export interface TemplateAttachment {
+  id: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  url: string;
+}
+
 @Schema({
   ...CONTENT_SCHEMA_OPTIONS,
   collection: 'templates',
@@ -26,6 +35,21 @@ export class Template {
   /** HTML with [Placeholder] / {{placeholder}} tokens. */
   @Prop({ default: '' })
   body!: string;
+
+  @Prop({
+    type: [
+      {
+        _id: false,
+        id: String,
+        filename: String,
+        contentType: String,
+        size: Number,
+        url: String,
+      },
+    ],
+    default: [],
+  })
+  attachments!: TemplateAttachment[];
 
   createdAt!: Date;
   updatedAt!: Date;

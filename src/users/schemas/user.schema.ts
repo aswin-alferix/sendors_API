@@ -1,4 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { DEFAULT_ROLE, ROLES, type Role } from '../../auth/roles';
 import type { HydratedDocument } from 'mongoose';
 
 export type MailboxStatus = 'active' | 'reconnect_required';
@@ -44,6 +45,10 @@ export class User {
 
   @Prop({ required: true, trim: true, maxlength: 120 })
   name!: string;
+
+  /** Access level (RBAC). Only "admin" exists for now; see auth/roles.ts. */
+  @Prop({ type: String, enum: ROLES, default: DEFAULT_ROLE })
+  role!: Role;
 
   /** Absent for accounts created through Microsoft SSO only. */
   @Prop({ select: false })

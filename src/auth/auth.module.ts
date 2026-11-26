@@ -8,6 +8,7 @@ import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { RolesGuard } from './guards/roles.guard';
 import { MicrosoftController } from './microsoft/microsoft.controller';
 import { MicrosoftOAuthService } from './microsoft/microsoft-oauth.service';
 import { MsalTokenService } from './msal/msal-token.service';
@@ -33,7 +34,9 @@ import { SessionsService } from './sessions/sessions.service';
     SessionsService,
     MicrosoftOAuthService,
     MsalTokenService,
+    // Order matters: authenticate first, then check roles.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
   ],
   /** MicrosoftOAuthService.getAccessToken() is used by the sending pipeline. */
   exports: [MicrosoftOAuthService],

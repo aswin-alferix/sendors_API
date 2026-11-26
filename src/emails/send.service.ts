@@ -4,6 +4,12 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ContactsService } from '../contacts/contacts.service';
+import { FilesService } from '../files/files.service';
+import {
+  buildAttachments,
+  findFileIds,
+  useInlineCids,
+} from '../mail/attachments';
 import {
   GRAPH_NOT_CONFIGURED,
   GraphMailService,
@@ -47,6 +53,7 @@ export class SendService {
     private readonly emails: EmailsService,
     private readonly sender: MailSenderService,
     private readonly graph: GraphMailService,
+    private readonly files: FilesService,
   ) {}
 
   async send(userId: string, dto: SendEmailDto): Promise<SendOutcome> {
@@ -93,6 +100,20 @@ export class SendService {
     }
     const signatureHtml = await this.signatures.defaultContent(userId);
 
+    // Attachments + inline images, loaded once and reused for every recipient.
+    const attachmentIds = dto.attachmentIds ?? [];
+    const withSignature = dto.html + signatureHtml;
+    const files = await this.files.getMany(userId, [
+      ...attachmentIds,
+      ...findFileIds(withSignature),
+    ]);
+    const { attachments, inlineIds } = buildAttachments(
+      dto.provider,
+      withSignature,
+      attachmentIds,
+      files,
+    );
+
     const personalise = (recipients: string[]) => {
       const ctx = buildPersonalizationContext({
         recipientEmails: recipients,
@@ -126,8 +147,10 @@ export class SendService {
           cc,
           bcc,
           subject,
-          html,
+          // History keeps the /api/files URLs so it still renders in the app.
+          html: useInlineCids(html, inlineIds),
           scheduledAtIso,
+          attachments: attachments.length ? attachments : undefined,
         },
         creds,
       );

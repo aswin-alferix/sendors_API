@@ -124,6 +124,16 @@ export class GraphMailService {
     };
     if (cc.length) message.ccRecipients = recipients(cc);
     if (bcc.length) message.bccRecipients = recipients(bcc);
+    if (email.attachments?.length) {
+      message.attachments = email.attachments.map((a) => ({
+        '@odata.type': '#microsoft.graph.fileAttachment',
+        name: a.filename,
+        contentType: a.contentType,
+        contentBytes: a.content.toString('base64'),
+        isInline: !!a.contentId,
+        ...(a.contentId ? { contentId: a.contentId } : {}),
+      }));
+    }
 
     let token: string;
     try {

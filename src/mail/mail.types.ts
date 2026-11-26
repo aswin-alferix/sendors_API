@@ -1,6 +1,14 @@
 export const PROVIDERS = ['resend', 'sendgrid', 'ses', 'graph'] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
 
+export interface MailAttachment {
+  filename: string;
+  contentType: string;
+  content: Buffer;
+  /** Set for images shown in the body via <img src="cid:...">. */
+  contentId?: string;
+}
+
 /** One already-personalised email, ready for a provider. */
 export interface OutgoingEmail {
   fromName: string;
@@ -11,6 +19,7 @@ export interface OutgoingEmail {
   subject: string;
   html: string;
   scheduledAtIso?: string;
+  attachments?: MailAttachment[];
 }
 
 export interface ProviderResult {

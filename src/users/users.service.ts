@@ -7,11 +7,13 @@ import {
   User,
   UserDocument,
 } from './schemas/user.schema';
+import { DEFAULT_ROLE, type Role } from '../auth/roles';
 
 export interface PublicUser {
   id: string;
   email: string;
   name: string;
+  role: Role;
   hasPassword: boolean;
   mailbox: {
     connected: boolean;
@@ -34,6 +36,18 @@ const TOKEN_FIELDS =
 @Injectable()
 export class UsersService {
   constructor(@InjectModel(User.name) private readonly users: Model<User>) {}
+
+  /** Other users holding a role, for pickers like "share contacts with…". */
+  listByRole(role: Role, excludeId?: string) {
+    const roleFilter =
+      role === DEFAULT_ROLE
+        ? { $or: [{ role }, { role: { $exists: false } }] }
+        : { role };
+    const filter = excludeId
+      ? { ...roleFilter, _id: { $ne: excludeId } }
+      : roleFilter;
+    return this.users.find(filter).sort({ name: 1 }).exec();
+  }
 
   findById(id: string) {
     if (!Types.ObjectId.isValid(id)) return Promise.resolve(null);
@@ -132,6 +146,7 @@ export class UsersService {
       id: user.id,
       email: user.email,
       name: user.name,
+      role: user.role ?? DEFAULT_ROLE,
       hasPassword: !!user.passwordSetAt,
       mailbox: {
         connected: !!user.microsoft,

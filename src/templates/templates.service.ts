@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { toApi, toApiList } from '../common/api-doc';
+import { FilesService } from '../files/files.service';
 import { CreateTemplateDto, UpdateTemplateDto } from './dto/template.dto';
 import { Template } from './template.schema';
 
@@ -9,6 +10,7 @@ import { Template } from './template.schema';
 export class TemplatesService {
   constructor(
     @InjectModel(Template.name) private readonly templates: Model<Template>,
+    private readonly files: FilesService,
   ) {}
 
   async list(userId: string) {
@@ -27,6 +29,7 @@ export class TemplatesService {
       subject: dto.subject,
       description: dto.description ?? '',
       body: dto.body ?? '',
+      attachments: await this.files.metaMany(userId, dto.attachmentIds ?? []),
     });
     return toApi(doc.toObject());
   }
@@ -37,6 +40,9 @@ export class TemplatesService {
     if (dto.subject !== undefined) set.subject = dto.subject;
     if (dto.description !== undefined) set.description = dto.description;
     if (dto.body !== undefined) set.body = dto.body;
+    if (dto.attachmentIds !== undefined) {
+      set.attachments = await this.files.metaMany(userId, dto.attachmentIds);
+    }
     const doc = await this.templates
       .findOneAndUpdate({ id, userId }, { $set: set }, { new: true })
       .lean()

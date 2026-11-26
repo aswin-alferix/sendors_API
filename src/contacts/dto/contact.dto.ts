@@ -1,8 +1,11 @@
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsEmail,
+  IsIn,
+  IsMongoId,
   IsOptional,
   IsString,
   MaxLength,
@@ -45,6 +48,31 @@ export class CreateContactDto {
   @IsString({ each: true })
   @MaxLength(100, { each: true })
   groups?: string[];
+}
+
+export class ShareContactsDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Pick at least one contact to share' })
+  @ArrayMaxSize(5000)
+  @IsString({ each: true })
+  contactIds!: string[];
+
+  /** The admin receiving the copies. */
+  @IsMongoId({ message: 'Pick who to share with' })
+  recipientUserId!: string;
+}
+
+export class ImportContactsQueryDto {
+  /** skip (default): leave existing contacts alone. update: refresh their details. */
+  @IsOptional()
+  @IsIn(['skip', 'update'])
+  mode: 'skip' | 'update' = 'skip';
+}
+
+export class ExportContactsQueryDto {
+  @IsOptional()
+  @IsIn(['csv', 'xlsx'])
+  format: 'csv' | 'xlsx' = 'xlsx';
 }
 
 export class UpdateContactDto {

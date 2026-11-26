@@ -53,6 +53,36 @@ Paths and JSON match the old Next.js routes, so the UI calls them unchanged.
 | GET | `/api/emails?status=sent&limit=200` | email log, newest first (limit ≤ 500) |
 | POST | `/api/send` | personalise + send + log; up to 100 recipients; `sendSeparately` returns 200 / 207 / 502 |
 | POST | `/api/mail/test` | check provider credentials without sending |
+| POST | `/api/contacts/import?mode=skip\|update` | multipart `file` (.csv or .xlsx, ≤ 5 MB); returns `{ created, updated, skipped, invalid }` |
+| GET | `/api/contacts/export?format=xlsx\|csv` | download all contacts |
+| POST | `/api/contacts/share` | `{ contactIds, recipientUserId }`: copies to another admin; emails they already have are skipped |
+| GET | `/api/users/admins` | other admins, for sharing |
+| POST | `/api/files` | multipart `file` (≤ 10 MB): editor images and attachments |
+| GET / DELETE | `/api/files/:id` | owner only; images display inline, other files download |
+| GET | `/api/ai/images/status` | `{ enabled }`: is OPENAI_API_KEY set |
+| POST | `/api/ai/images/generate` | `{ prompt, size }` → a new image file |
+| POST | `/api/ai/images/edit` | multipart `image` + `prompt` (or `fileId`) → an edited copy |
+
+Every content route is admin-only (`@Roles('admin')`). Users have a `role`
+field; it defaults to `admin`, and accounts created before roles existed count
+as admins. Add roles to `src/auth/roles.ts` when you need them.
+
+### Attachments and images
+
+Templates keep `attachments` (send `attachmentIds` when saving). `/api/send`
+takes `attachmentIds` too. Images in the body point at `/api/files/<id>`; at
+send time they're attached inline (`cid:`), so recipients see them without
+signing in. Microsoft 365 allows about 3 MB of files per email.
+
+### AI images (OpenAI)
+
+Optional. The template editor's "Add an image" panel only calls OpenAI when
+the user turns it on and clicks Generate. Add to `.env`:
+
+```
+OPENAI_API_KEY=
+OPENAI_IMAGE_MODEL=gpt-image-2   # optional
+```
 
 ### Microsoft 365 sending (app-only)
 

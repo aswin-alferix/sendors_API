@@ -11,6 +11,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -105,6 +106,13 @@ export class SendEmailDto extends ProviderCredentialsDto {
   @IsOptional()
   @IsObject()
   customVariables?: Record<string, unknown>;
+
+  /** File ids (POST /api/files) to attach. Images in the body are attached inline automatically. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsUUID('4', { each: true })
+  attachmentIds?: string[];
 }
 
 export class ListEmailsQueryDto {

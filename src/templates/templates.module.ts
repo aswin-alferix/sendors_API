@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { FilesModule } from '../files/files.module';
 import { Template, TemplateSchema } from './template.schema';
 import { TemplatesController } from './templates.controller';
 import { TemplatesService } from './templates.service';
@@ -9,6 +10,7 @@ import { TemplatesService } from './templates.service';
     MongooseModule.forFeature([
       { name: Template.name, schema: TemplateSchema },
     ]),
+    FilesModule,
   ],
   controllers: [TemplatesController],
   providers: [TemplatesService],

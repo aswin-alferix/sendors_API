@@ -120,6 +120,18 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsEmail()
   MAIL_SENDER_ADDRESS?: string;
+
+  /**
+   * Optional: OpenAI key for template images (generate from a prompt, or edit
+   * an uploaded image). The "Generate" button is disabled when unset.
+   */
+  @IsOptional()
+  @IsString()
+  OPENAI_API_KEY?: string;
+
+  /** OpenAI image model used for generate and edit. */
+  @IsString()
+  OPENAI_IMAGE_MODEL: string = 'gpt-image-2';
 }
 
 export function validateEnv(config: Record<string, unknown>) {

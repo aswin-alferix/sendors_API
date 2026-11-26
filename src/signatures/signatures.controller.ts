@@ -9,9 +9,11 @@ import {
 } from '@nestjs/common';
 import type { RequestUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/roles';
 import { CreateSignatureDto, UpdateSignatureDto } from './dto/signature.dto';
 import { SignaturesService } from './signatures.service';
 
+@Roles('admin')
 @Controller('signatures')
 export class SignaturesController {
   constructor(private readonly signatures: SignaturesService) {}

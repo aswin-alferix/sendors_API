@@ -1,9 +1,19 @@
 import { Transform } from 'class-transformer';
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { trimString } from '../../common/transforms';
 
 /** 2 MB of HTML is plenty for a template, including inline images. */
 const MAX_BODY = 2_000_000;
+
+export const MAX_ATTACHMENTS = 20;
 
 export class CreateTemplateDto {
   /** Sent by the UI on edit; ignored — the URL id is used. */
@@ -32,6 +42,13 @@ export class CreateTemplateDto {
   @IsString()
   @MaxLength(MAX_BODY)
   body?: string;
+
+  /** Ids from POST /api/files; sent as attachments with every email. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_ATTACHMENTS)
+  @IsUUID('4', { each: true })
+  attachmentIds?: string[];
 }
 
 export class UpdateTemplateDto {
@@ -62,4 +79,11 @@ export class UpdateTemplateDto {
   @IsString()
   @MaxLength(MAX_BODY)
   body?: string;
+
+  /** Ids from POST /api/files; sent as attachments with every email. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_ATTACHMENTS)
+  @IsUUID('4', { each: true })
+  attachmentIds?: string[];
 }

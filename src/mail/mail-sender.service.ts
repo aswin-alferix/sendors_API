@@ -54,6 +54,14 @@ async function sendViaResend(
   if (email.cc?.length) payload.cc = email.cc;
   if (email.bcc?.length) payload.bcc = email.bcc;
   if (email.scheduledAtIso) payload.scheduled_at = email.scheduledAtIso;
+  if (email.attachments?.length) {
+    payload.attachments = email.attachments.map((a) => ({
+      filename: a.filename,
+      content: a.content.toString('base64'),
+      content_type: a.contentType,
+      ...(a.contentId ? { content_id: a.contentId } : {}),
+    }));
+  }
 
   try {
     const r = await fetch('https://api.resend.com/emails', {
@@ -115,6 +123,15 @@ async function sendViaSendGrid(
         from: { email: email.fromEmail, name: email.fromName || undefined },
         subject: email.subject,
         content: [{ type: 'text/html', value: email.html }],
+        attachments: email.attachments?.length
+          ? email.attachments.map((a) => ({
+              content: a.content.toString('base64'),
+              filename: a.filename,
+              type: a.contentType,
+              disposition: a.contentId ? 'inline' : 'attachment',
+              ...(a.contentId ? { content_id: a.contentId } : {}),
+            }))
+          : undefined,
       }),
       signal: AbortSignal.timeout(15_000),
     });

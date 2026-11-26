@@ -6,6 +6,9 @@ import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../src/auth/guards/roles.guard';
+import { UsersController } from '../src/users/users.controller';
+import { UsersService } from '../src/users/users.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 import { ContactsController } from '../src/contacts/contacts.controller';
 import { ContactsService } from '../src/contacts/contacts.service';
@@ -28,7 +31,11 @@ describe('Content & sending HTTP (e2e)', () => {
     create: jest.fn(),
     update: jest.fn(),
     remove: jest.fn(),
+    importRows: jest.fn(),
+    exportAll: jest.fn(),
+    shareCopies: jest.fn(),
   };
+  const users = { findById: jest.fn(), listByRole: jest.fn() };
   const templates = { list: jest.fn(), create: jest.fn() };
   const emails = { list: jest.fn() };
   const sendService = { send: jest.fn() };
@@ -44,14 +51,21 @@ describe('Content & sending HTTP (e2e)', () => {
           verifyOptions: { issuer: 'sendora-api' },
         }),
       ],
-      controllers: [ContactsController, TemplatesController, EmailsController],
+      controllers: [
+        ContactsController,
+        TemplatesController,
+        EmailsController,
+        UsersController,
+      ],
       providers: [
         { provide: ContactsService, useValue: contacts },
         { provide: TemplatesService, useValue: templates },
         { provide: EmailsService, useValue: emails },
         { provide: SendService, useValue: sendService },
         { provide: MailTestService, useValue: mailTest },
+        { provide: UsersService, useValue: users },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: RolesGuard },
       ],
     }).compile();
 
@@ -71,6 +85,18 @@ describe('Content & sending HTTP (e2e)', () => {
     cookie = `sendora_at=${token}`;
   });
 
+  beforeEach(() => {
+    // Signed-in user is an admin unless a test says otherwise.
+    users.findById.mockImplementation((id: string) =>
+      Promise.resolve(
+        id === 'u1'
+          ? { id: 'u1', role: 'admin' }
+          : id === '65f000000000000000000002'
+            ? { id, role: 'admin', name: 'Priya', email: 'priya@alferix.com' }
+            : null,
+      ),
+    );
+  });
   afterEach(() => jest.resetAllMocks());
   afterAll(() => app.close());
 
@@ -198,5 +224,119 @@ describe('Content & sending HTTP (e2e)', () => {
       .set('Cookie', cookie)
       .send({ provider: 'graph' })
       .expect(200, { ok: true, senderAddress: 'n@a.com' });
+  });
+
+  it('returns 403 for signed-in users without the admin role', async () => {
+    users.findById.mockResolvedValue({ id: 'u1', role: 'member' });
+    await request(app.getHttpServer())
+      .get('/api/contacts')
+      .set('Cookie', cookie)
+      .expect(403);
+    expect(contacts.list).not.toHaveBeenCalled();
+  });
+
+  it('lists other admins for sharing (names and emails only)', async () => {
+    users.listByRole.mockResolvedValue([
+      { id: 'a2', name: 'Priya', email: 'priya@alferix.com', role: 'admin' },
+    ]);
+    const res = await request(app.getHttpServer())
+      .get('/api/users/admins')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(res.body).toEqual({
+      items: [{ id: 'a2', name: 'Priya', email: 'priya@alferix.com' }],
+    });
+    expect(users.listByRole).toHaveBeenCalledWith('admin', 'u1');
+  });
+
+  it('shares copies with another admin', async () => {
+    contacts.shareCopies.mockResolvedValue({
+      copied: 2,
+      skipped: 1,
+      notFound: 0,
+    });
+    const res = await request(app.getHttpServer())
+      .post('/api/contacts/share')
+      .set('Cookie', cookie)
+      .send({
+        contactIds: ['c1', 'c2', 'c3'],
+        recipientUserId: '65f000000000000000000002',
+      })
+      .expect(201);
+    expect(res.body).toEqual({
+      copied: 2,
+      skipped: 1,
+      notFound: 0,
+      recipient: { name: 'Priya', email: 'priya@alferix.com' },
+    });
+    expect(contacts.shareCopies).toHaveBeenCalledWith(
+      'u1',
+      '65f000000000000000000002',
+      ['c1', 'c2', 'c3'],
+    );
+  });
+
+  it('refuses sharing with unknown users or nobody selected', async () => {
+    await request(app.getHttpServer())
+      .post('/api/contacts/share')
+      .set('Cookie', cookie)
+      .send({ contactIds: ['c1'], recipientUserId: '65f000000000000000000009' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/api/contacts/share')
+      .set('Cookie', cookie)
+      .send({ contactIds: [], recipientUserId: '65f000000000000000000002' })
+      .expect(400);
+    expect(contacts.shareCopies).not.toHaveBeenCalled();
+  });
+
+  it('imports an uploaded CSV and reports bad rows', async () => {
+    contacts.importRows.mockResolvedValue({
+      created: 1,
+      updated: 0,
+      skipped: 0,
+    });
+    const res = await request(app.getHttpServer())
+      .post('/api/contacts/import?mode=update')
+      .set('Cookie', cookie)
+      .attach(
+        'file',
+        Buffer.from('Name,Email\nJane,jane@x.com\nBad,nope\n'),
+        'c.csv',
+      )
+      .expect(201);
+    expect(res.body).toEqual({
+      created: 1,
+      updated: 0,
+      skipped: 0,
+      invalid: [{ row: 3, reason: 'Invalid email "nope"' }],
+    });
+    expect(contacts.importRows).toHaveBeenCalledWith(
+      'u1',
+      [expect.objectContaining({ email: 'jane@x.com', name: 'Jane' })],
+      'update',
+    );
+  });
+
+  it('exports contacts as a downloadable Excel file', async () => {
+    contacts.exportAll.mockResolvedValue([
+      { name: 'Jane', email: 'jane@x.com', company: '', role: '', groups: [] },
+    ]);
+    const res = await request(app.getHttpServer())
+      .get('/api/contacts/export?format=xlsx')
+      .set('Cookie', cookie)
+      .buffer(true)
+      .parse((r, cb) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect(res.headers['content-type']).toContain('spreadsheetml');
+    expect(res.headers['content-disposition']).toMatch(
+      /attachment; filename="sendora-contacts-\d{4}-\d{2}-\d{2}\.xlsx"/,
+    );
+    // .xlsx files are zip archives
+    expect((res.body as Buffer).subarray(0, 2).toString()).toBe('PK');
   });
 });

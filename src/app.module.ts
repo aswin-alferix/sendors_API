@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AiModule } from './ai/ai.module';
 import { AuthModule } from './auth/auth.module';
 import { CommonModule } from './common/common.module';
 import {
@@ -11,6 +12,7 @@ import {
 } from './config/env.validation';
 import { ContactsModule } from './contacts/contacts.module';
 import { EmailsModule } from './emails/emails.module';
+import { FilesModule } from './files/files.module';
 import { HealthController } from './health/health.controller';
 import { SignaturesModule } from './signatures/signatures.module';
 import { TemplatesModule } from './templates/templates.module';
@@ -40,6 +42,8 @@ import { UsersModule } from './users/users.module';
     TemplatesModule,
     SignaturesModule,
     EmailsModule,
+    FilesModule,
+    AiModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
