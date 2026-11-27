@@ -2,7 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import { TokenCipherService } from '../../common/crypto/token-cipher.service';
-import type { EnvironmentVariables } from '../../config/env.validation';
+import {
+  frontendOrigins,
+  type EnvironmentVariables,
+} from '../../config/env.validation';
 import type { MicrosoftAccount } from '../../users/schemas/user.schema';
 import { MicrosoftTokens, UsersService } from '../../users/users.service';
 
@@ -109,7 +112,7 @@ export class MicrosoftOAuthService {
     // Default: callback goes through the Next.js /api rewrite so cookies stay first-party.
     this.redirectUri =
       config.get('MS_REDIRECT_URI', { infer: true }) ??
-      `${config.get('FRONTEND_URL', { infer: true })}/api/auth/microsoft/callback`;
+      `${frontendOrigins(config.get('FRONTEND_URL', { infer: true }))[0]}/api/auth/microsoft/callback`;
   }
 
   get isConfigured(): boolean {

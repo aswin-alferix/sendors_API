@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import {
+  frontendOrigins,
   NodeEnv,
   type EnvironmentVariables,
 } from '../../config/env.validation';
@@ -52,9 +53,9 @@ export class MicrosoftController {
   ) {
     this.secureCookies =
       config.get('NODE_ENV', { infer: true }) === NodeEnv.Production;
-    this.frontendUrl = config
-      .get('FRONTEND_URL', { infer: true })
-      .replace(/\/$/, '');
+    this.frontendUrl = frontendOrigins(
+      config.get('FRONTEND_URL', { infer: true }),
+    )[0];
   }
 
   @Public()

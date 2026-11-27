@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  isURL,
   Max,
   Min,
   MinLength,
@@ -32,8 +33,12 @@ export class EnvironmentVariables {
   @Max(65535)
   PORT: number = 8000;
 
-  /** Origin of the Next.js app, used for CORS and post-login redirects. */
-  @IsUrl({ require_tld: false })
+  /**
+   * Origin(s) of the Next.js app, comma-separated, e.g.
+   * "http://localhost:3000, http://localhost:3001". All are allowed by CORS;
+   * the first is used for post-login redirects.
+   */
+  @IsString()
   FRONTEND_URL: string = 'http://localhost:3000';
 
   /** Express "trust proxy" setting; "loopback" trusts the local Next.js rewrite. */
@@ -134,6 +139,14 @@ export class EnvironmentVariables {
   OPENAI_IMAGE_MODEL: string = 'gpt-image-2';
 }
 
+/** Splits FRONTEND_URL into a list of origins (trimmed, no trailing slash). */
+export function frontendOrigins(value: string): string[] {
+  return value
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter((o) => o.length > 0);
+}
+
 export function validateEnv(config: Record<string, unknown>) {
   const validated = plainToInstance(EnvironmentVariables, config, {
     enableImplicitConversion: true,
@@ -144,6 +157,22 @@ export function validateEnv(config: Record<string, unknown>) {
       .map((e) => Object.values(e.constraints ?? {}).join(', '))
       .join('\n  - ');
     throw new Error(`Invalid environment configuration:\n  - ${details}`);
+  }
+  const origins = frontendOrigins(validated.FRONTEND_URL);
+  if (
+    origins.length === 0 ||
+    origins.some(
+      (o) =>
+        !isURL(o, {
+          require_tld: false,
+          require_protocol: true,
+          protocols: ['http', 'https'],
+        }),
+    )
+  ) {
+    throw new Error(
+      'Invalid environment configuration:\n  - FRONTEND_URL must be one or more http(s) URLs, comma-separated',
+    );
   }
   const key = Buffer.from(validated.TOKEN_ENCRYPTION_KEY, 'base64');
   if (key.length !== 32) {

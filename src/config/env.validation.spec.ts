@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { validateEnv } from './env.validation';
+import { frontendOrigins, validateEnv } from './env.validation';
 
 const valid = {
   MONGODB_URI: 'mongodb://localhost:27017/sendora',
@@ -23,6 +23,23 @@ describe('validateEnv', () => {
     expect(() => validateEnv(rest)).toThrow(
       /Invalid environment configuration/,
     );
+  });
+
+  it('accepts several comma-separated frontend origins', () => {
+    const env = validateEnv({
+      ...valid,
+      FRONTEND_URL: 'http://localhost:3000, http://localhost:3001/',
+    });
+    expect(frontendOrigins(env.FRONTEND_URL)).toEqual([
+      'http://localhost:3000',
+      'http://localhost:3001',
+    ]);
+  });
+
+  it('fails on an invalid frontend origin', () => {
+    expect(() =>
+      validateEnv({ ...valid, FRONTEND_URL: 'http://localhost:3000, nope' }),
+    ).toThrow(/FRONTEND_URL/);
   });
 
   it('fails on a short JWT secret', () => {

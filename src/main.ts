@@ -6,7 +6,10 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
-import type { EnvironmentVariables } from './config/env.validation';
+import {
+  frontendOrigins,
+  type EnvironmentVariables,
+} from './config/env.validation';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -18,7 +21,7 @@ async function bootstrap() {
   app.use(cookieParser());
   app.setGlobalPrefix('api');
   app.enableCors({
-    origin: config.get('FRONTEND_URL', { infer: true }),
+    origin: frontendOrigins(config.get('FRONTEND_URL', { infer: true })),
     credentials: true,
   });
   app.useGlobalPipes(
