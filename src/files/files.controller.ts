@@ -62,7 +62,11 @@ export class FilesController {
     );
     res.setHeader('Content-Length', String(file.size));
     res.setHeader('Cache-Control', 'private, max-age=86400');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    // Lock the response down, but let Chrome draw the image when the URL is opened directly.
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+    );
     res.send(file.data);
   }
 

@@ -18,12 +18,17 @@ import type { RequestUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/roles';
 import { UsersService } from '../users/users.service';
-import { buildContactsFile, parseContactsFile } from './contacts-io';
+import {
+  buildContactsFile,
+  buildImportTemplate,
+  parseContactsFile,
+} from './contacts-io';
 import { ContactsService } from './contacts.service';
 import {
   CreateContactDto,
   ExportContactsQueryDto,
   ImportContactsQueryDto,
+  ImportTemplateQueryDto,
   ShareContactsDto,
   UpdateContactDto,
 } from './dto/contact.dto';
@@ -85,6 +90,34 @@ export class ContactsController {
     res.setHeader(
       'Content-Disposition',
       `attachment; filename="sendora-contacts-${date}.${query.format}"`,
+    );
+    res.send(file);
+  }
+
+  /** A blank file to fill in and import: headers, examples, Role dropdown. */
+  @Get('import-template')
+  async importTemplate(
+    @Query() query: ImportTemplateQueryDto,
+    @Res() res: Response,
+  ) {
+    const roles = (query.roles ?? '')
+      .split(',')
+      .map((r) => r.trim().slice(0, 100))
+      .filter(Boolean)
+      .slice(0, 100);
+    const file = await buildImportTemplate(
+      query.format,
+      roles.length ? roles : undefined,
+    );
+    res.setHeader(
+      'Content-Type',
+      query.format === 'xlsx'
+        ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        : 'text/csv; charset=utf-8',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="sendora-contacts-import-template.${query.format}"`,
     );
     res.send(file);
   }

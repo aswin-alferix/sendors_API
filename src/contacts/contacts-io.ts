@@ -21,6 +21,37 @@ export interface InvalidRow {
 export const MAX_IMPORT_ROWS = 5000;
 export const EXPORT_HEADERS = ['Name', 'Email', 'Company', 'Role', 'Groups'];
 
+/** Roles offered in the template's dropdown when the app sends none. */
+export const DEFAULT_TEMPLATE_ROLES = [
+  'Employee',
+  'Client',
+  'Contractor',
+  'Consultant',
+  'Others',
+];
+
+/**
+ * Example rows in the import template. Their example.com addresses are
+ * skipped on import, so leaving them in the file never creates contacts.
+ */
+const TEMPLATE_EXAMPLES = [
+  {
+    name: 'Jane Doe',
+    email: 'jane.doe@example.com',
+    company: 'Example Ltd',
+    role: 'Client',
+    groups: 'Newsletter; VIP',
+  },
+  {
+    name: 'John Smith',
+    email: 'john.smith@example.com',
+    company: 'Example Ltd',
+    role: 'Contractor',
+    groups: '',
+  },
+];
+const TEMPLATE_EXAMPLE_EMAILS = new Set(TEMPLATE_EXAMPLES.map((e) => e.email));
+
 /** Header spellings we accept, matched case- and punctuation-insensitively. */
 const HEADER_ALIASES: Record<keyof Omit<ImportRow, 'row'>, string[]> = {
   name: ['name', 'fullname', 'contactname', 'employeename', 'recipientname'],
@@ -108,6 +139,13 @@ export async function parseContactsFile(
       continue;
     }
     const key = email.toLowerCase();
+    if (TEMPLATE_EXAMPLE_EMAILS.has(key)) {
+      invalid.push({
+        row: r,
+        reason: `Example row from the template (${email}), skipped`,
+      });
+      continue;
+    }
     if (seen.has(key)) {
       invalid.push({
         row: r,
@@ -166,6 +204,76 @@ export async function buildContactsFile(
   // BOM so Excel opens UTF-8 names (accents, non-Latin scripts) correctly.
   const csv = Buffer.from(await workbook.csv.writeBuffer());
   return Buffer.concat([Buffer.from('\uFEFF', 'utf8'), csv]);
+}
+
+/**
+ * A ready-to-fill import file: the headers the importer expects, two example
+ * rows, and (Excel) a Role dropdown plus a "How to fill" sheet.
+ */
+export async function buildImportTemplate(
+  format: 'csv' | 'xlsx',
+  roles: string[] = DEFAULT_TEMPLATE_ROLES,
+): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Contacts');
+  sheet.columns = EXPORT_HEADERS.map((header, i) => ({
+    header,
+    key: header.toLowerCase(),
+    width: [28, 34, 24, 18, 30][i],
+  }));
+  for (const example of TEMPLATE_EXAMPLES) sheet.addRow(example);
+
+  if (format === 'csv') {
+    const csv = Buffer.from(await workbook.csv.writeBuffer());
+    return Buffer.concat([Buffer.from('\uFEFF', 'utf8'), csv]);
+  }
+
+  sheet.getRow(1).font = { bold: true };
+  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+  for (const r of [2, 3])
+    sheet.getRow(r).font = { italic: true, color: { argb: 'FF6B7280' } };
+
+  // Role dropdown from a hidden list, so any number of roles fits. Other
+  // values are still allowed: the dropdown only suggests.
+  const lists = workbook.addWorksheet('Lists', { state: 'hidden' });
+  const roleList = roles.length ? roles : DEFAULT_TEMPLATE_ROLES;
+  roleList.forEach((role, i) => (lists.getCell(i + 1, 1).value = role));
+  for (let r = 2; r <= MAX_IMPORT_ROWS + 1; r++) {
+    sheet.getCell(r, 4).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: [`Lists!$A$1:$A$${roleList.length}`],
+      showErrorMessage: false,
+    };
+  }
+
+  const help = workbook.addWorksheet('How to fill');
+  help.getColumn(1).width = 16;
+  help.getColumn(2).width = 80;
+  const rows: Array<[string, string]> = [
+    ['Column', 'What to put in it'],
+    ['Name', 'Full name. Optional: left empty, it is taken from the email.'],
+    ['Email', 'Required. One contact per row; duplicates are skipped.'],
+    ['Company', 'Organisation, used to send by organisation in Bulk Send.'],
+    ['Role', 'Pick from the dropdown, or type your own role.'],
+    [
+      'Groups',
+      'Optional. Several groups separated by ";", e.g. Newsletter; VIP',
+    ],
+    ['', ''],
+    [
+      'Tip',
+      'The grey example rows (example.com) are skipped on import. Overwrite or delete them.',
+    ],
+    [
+      'Limit',
+      `Up to ${MAX_IMPORT_ROWS} contacts per file. Contacts you already have are not changed.`,
+    ],
+  ];
+  rows.forEach((r) => help.addRow(r));
+  help.getRow(1).font = { bold: true };
+
+  return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 
 /** Plain text from any ExcelJS cell value (rich text, hyperlinks, formulas, dates). */

@@ -10,6 +10,12 @@ import type { EnvironmentVariables } from '../config/env.validation';
 const OPENAI_URL = 'https://api.openai.com/v1/images';
 /** Image generation can take a while, especially at high quality. */
 const TIMEOUT_MS = 180_000;
+/**
+ * JPEG keeps images small enough for email: a 1536x1024 PNG is ~2 MB, while
+ * JPEG at 85 is ~200-400 KB (Microsoft 365 allows ~3 MB per email).
+ */
+const OUTPUT_FORMAT = 'jpeg';
+const OUTPUT_COMPRESSION = 85;
 
 export const IMAGE_SIZES = [
   'auto',
@@ -50,7 +56,14 @@ export class OpenAiImagesService {
     const res = await this.call('generations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: this.model, prompt, size, n: 1 }),
+      body: JSON.stringify({
+        model: this.model,
+        prompt,
+        size,
+        n: 1,
+        output_format: OUTPUT_FORMAT,
+        output_compression: OUTPUT_COMPRESSION,
+      }),
     });
     return res;
   }
@@ -65,6 +78,8 @@ export class OpenAiImagesService {
     form.append('prompt', prompt);
     form.append('size', size);
     form.append('n', '1');
+    form.append('output_format', OUTPUT_FORMAT);
+    form.append('output_compression', String(OUTPUT_COMPRESSION));
     form.append(
       'image',
       new Blob([new Uint8Array(image.data)], { type: image.contentType }),

@@ -51,6 +51,22 @@ function toMeta(f: {
   };
 }
 
+/**
+ * File bytes as a Buffer. `.lean()` returns Mongo's BSON Binary, not a Buffer,
+ * and Buffer.from(Binary) silently gives an empty buffer.
+ */
+export function toBuffer(value: unknown): Buffer {
+  if (Buffer.isBuffer(value)) return value;
+  if (value instanceof Uint8Array) return Buffer.from(value);
+  const bin = value as { buffer?: Uint8Array; position?: number } | null;
+  if (bin?.buffer instanceof Uint8Array) {
+    const bytes = bin.buffer;
+    const length = bin.position ?? bytes.byteLength;
+    return Buffer.from(bytes.buffer, bytes.byteOffset, length);
+  }
+  throw new Error('Stored file data is unreadable');
+}
+
 /** Keep a safe display name: no path parts or control characters. */
 export function cleanFilename(name: string | undefined, fallback = 'file') {
   const base = (name ?? '').split(/[\\/]/).pop() ?? '';
@@ -99,7 +115,7 @@ export class FilesService {
       .lean()
       .exec();
     if (!doc) throw new NotFoundException('File not found');
-    return { ...toMeta(doc), data: Buffer.from(doc.data) };
+    return { ...toMeta(doc), data: toBuffer(doc.data) };
   }
 
   /** Metadata for several files, in the order asked; unknown or foreign ids are an error. */
@@ -132,7 +148,7 @@ export class FilesService {
       .filter((id) => byId.has(id))
       .map((id) => {
         const d = byId.get(id)!;
-        return { ...toMeta(d), data: Buffer.from(d.data) };
+        return { ...toMeta(d), data: toBuffer(d.data) };
       });
   }
 

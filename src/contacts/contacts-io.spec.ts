@@ -1,6 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import ExcelJS from 'exceljs';
-import { buildContactsFile, parseContactsFile } from './contacts-io';
+import {
+  buildContactsFile,
+  buildImportTemplate,
+  parseContactsFile,
+} from './contacts-io';
 
 async function xlsx(rows: unknown[][]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -101,5 +105,44 @@ describe('contacts import/export files', () => {
     await expect(
       parseContactsFile(Buffer.from('not a zip'), 'c.xlsx'),
     ).rejects.toThrow(/Couldn't read/);
+  });
+});
+
+describe('buildImportTemplate', () => {
+  it('xlsx: headers, a role dropdown, and examples that import as skipped', async () => {
+    const file = await buildImportTemplate('xlsx', ['Client', 'Vendor']);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file as unknown as ArrayBuffer);
+    const sheet = wb.getWorksheet('Contacts')!;
+    expect(sheet.getRow(1).values).toEqual([
+      undefined,
+      'Name',
+      'Email',
+      'Company',
+      'Role',
+      'Groups',
+    ]);
+    expect(sheet.getCell('D2').dataValidation).toMatchObject({
+      type: 'list',
+      formulae: ['Lists!$A$1:$A$2'],
+    });
+    expect(wb.getWorksheet('Lists')!.getCell('A2').value).toBe('Vendor');
+    expect(wb.getWorksheet('How to fill')).toBeDefined();
+
+    // Imported as-is, nothing is created: the example rows are skipped.
+    const { rows, invalid } = await parseContactsFile(file, 't.xlsx');
+    expect(rows).toEqual([]);
+    expect(invalid).toHaveLength(2);
+    expect(invalid[0].reason).toMatch(/Example row/);
+  });
+
+  it('csv: same headers, parses back', async () => {
+    const file = await buildImportTemplate('csv');
+    expect(file.toString('utf8').split('\n')[0]).toBe(
+      '﻿Name,Email,Company,Role,Groups',
+    );
+    const { rows, invalid } = await parseContactsFile(file, 't.csv');
+    expect(rows).toEqual([]);
+    expect(invalid).toHaveLength(2);
   });
 });

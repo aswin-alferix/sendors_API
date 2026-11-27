@@ -75,6 +75,14 @@ export class ExportContactsQueryDto {
   format: 'csv' | 'xlsx' = 'xlsx';
 }
 
+export class ImportTemplateQueryDto extends ExportContactsQueryDto {
+  /** The app's role list, comma-separated, for the template's Role dropdown. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  roles?: string;
+}
+
 export class UpdateContactDto {
   @IsOptional()
   @IsString()

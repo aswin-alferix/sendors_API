@@ -57,6 +57,8 @@ describe('OpenAiImagesService', () => {
       prompt: 'a banner',
       size: '1536x1024',
       n: 1,
+      output_format: 'jpeg',
+      output_compression: 85,
     });
     expect(init.headers.Authorization).toBe('Bearer k');
   });
@@ -82,6 +84,7 @@ describe('OpenAiImagesService', () => {
     const form = init.body as FormData;
     expect(form.get('prompt')).toBe('make it blue');
     expect(form.get('image')).toBeInstanceOf(Blob);
+    expect(form.get('output_format')).toBe('jpeg');
   });
 
   it("passes OpenAI's error message through as 502", async () => {
