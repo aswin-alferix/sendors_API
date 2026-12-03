@@ -29,6 +29,7 @@ describe('SendService', () => {
   const emails = { log: jest.fn() };
   const sender = { send: jest.fn() };
   const files = { getMany: jest.fn() };
+  const credentials = { apiKey: jest.fn() };
   const graph = { config: { senderAddress: 'noreply@alferix.com' } as unknown };
   let service: SendService;
 
@@ -54,6 +55,7 @@ describe('SendService', () => {
       sender as any,
       graph as any,
       files as any,
+      credentials as any,
     );
   });
 
@@ -152,6 +154,41 @@ describe('SendService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('uses the API key saved on the server when the request has none', async () => {
+    credentials.apiKey.mockResolvedValue('re_saved_key');
+    await service.send('u1', makeDto({ provider: 'resend' }));
+    expect(credentials.apiKey).toHaveBeenCalledWith('u1', 'resend');
+    expect(sender.send.mock.calls[0][2].apiKey).toBe('re_saved_key');
+  });
+
+  it('logs rejected sends as failed so they are counted', async () => {
+    graph.config = null;
+    await expect(
+      service.send(
+        'u1',
+        makeDto({ to: ['a@x.com', 'b@x.com'], sendSeparately: true }),
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(emails.log).toHaveBeenCalledTimes(2);
+    expect(emails.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'failed',
+        to: ['a@x.com'],
+        error: expect.stringMatching(/./),
+      }),
+    );
+  });
+
+  it('logs a provider that throws as a single failed email', async () => {
+    sender.send.mockRejectedValue(new Error('socket hang up'));
+    const out = await service.send('u1', makeDto({ provider: 'resend' }));
+    expect(out.status).toBe(502);
+    expect(emails.log).toHaveBeenCalledTimes(1);
+    expect(emails.log).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed', error: 'socket hang up' }),
+    );
+  });
+
   it('appends the default signature and ignores non-string custom variables', async () => {
     signatures.defaultContent.mockResolvedValue('<p>Regards</p>');
     await service.send(
@@ -217,6 +254,12 @@ describe('SendService', () => {
         service.send('u1', makeDto({ attachmentIds: [PDF] })),
       ).rejects.toThrow(/Microsoft 365 allows 3.0 MB/);
       expect(sender.send).not.toHaveBeenCalled();
+      expect(emails.log).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          status: 'failed',
+          error: expect.stringMatching(/Microsoft 365 allows 3.0 MB/),
+        }),
+      );
     });
   });
 });

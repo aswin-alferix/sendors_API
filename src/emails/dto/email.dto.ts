@@ -50,6 +50,18 @@ export class ProviderCredentialsDto {
   awsRegion?: string;
 }
 
+/** Save a Resend or SendGrid API key on the server. */
+export class SaveMailKeyDto {
+  @IsIn(['resend', 'sendgrid'], { message: 'Unknown provider' })
+  provider!: 'resend' | 'sendgrid';
+
+  @Transform(trimString)
+  @IsString()
+  @MinLength(8, { message: 'That API key looks too short' })
+  @MaxLength(500)
+  apiKey!: string;
+}
+
 export class SendEmailDto extends ProviderCredentialsDto {
   @IsOptional()
   @Transform(trimString)

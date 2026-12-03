@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -24,6 +25,10 @@ import {
 import { SignaturesService } from '../signatures/signatures.service';
 import type { SendEmailDto } from './dto/email.dto';
 import { EmailsService } from './emails.service';
+import {
+  isKeyProvider,
+  MailCredentialsService,
+} from './mail-credentials.service';
 
 const MAX_CUSTOM_VARIABLES = 50;
 
@@ -54,9 +59,64 @@ export class SendService {
     private readonly sender: MailSenderService,
     private readonly graph: GraphMailService,
     private readonly files: FilesService,
+    private readonly credentials: MailCredentialsService,
   ) {}
 
+  /**
+   * Sends and logs. If the request is stopped before anything reaches the
+   * provider (attachments too big, Microsoft 365 not configured, a missing
+   * file...), every recipient is still logged as failed so it shows up in
+   * the Sent list, History and the dashboard counts.
+   */
   async send(userId: string, dto: SendEmailDto): Promise<SendOutcome> {
+    const state = { logged: false };
+    try {
+      return await this.sendInner(userId, dto, state);
+    } catch (err) {
+      if (!state.logged) await this.logRejected(userId, dto, err);
+      throw err;
+    }
+  }
+
+  private async logRejected(
+    userId: string,
+    dto: SendEmailDto,
+    err: unknown,
+  ): Promise<void> {
+    const error = errorText(err);
+    const fromEmail =
+      (dto.provider === 'graph'
+        ? this.graph.config?.senderAddress
+        : undefined) ??
+      dto.fromEmail ??
+      '';
+    const groups =
+      dto.sendSeparately && dto.to.length > 1
+        ? dto.to.map((t) => [t])
+        : [dto.to];
+    for (const to of groups) {
+      await this.emails.log({
+        userId,
+        provider: dto.provider,
+        status: 'failed',
+        fromName: dto.fromName ?? '',
+        fromEmail: fromEmail || 'unknown',
+        to,
+        cc: groups.length === 1 && dto.cc?.length ? dto.cc : undefined,
+        bcc: groups.length === 1 && dto.bcc?.length ? dto.bcc : undefined,
+        subject: dto.subject || '(no subject)',
+        bodyPreview: htmlToPreview(dto.html ?? ''),
+        body: dto.html ?? '',
+        error,
+      });
+    }
+  }
+
+  private async sendInner(
+    userId: string,
+    dto: SendEmailDto,
+    state: { logged: boolean },
+  ): Promise<SendOutcome> {
     let scheduledAtIso: string | undefined;
     if (dto.scheduledAt) {
       const d = new Date(dto.scheduledAt);
@@ -80,7 +140,12 @@ export class SendService {
     }
 
     const creds: ProviderCredentials = {
-      apiKey: dto.apiKey,
+      // The key saved in Settings → Mail, unless the request brings its own.
+      apiKey:
+        dto.apiKey ||
+        (isKeyProvider(dto.provider)
+          ? await this.credentials.apiKey(userId, dto.provider)
+          : undefined),
       awsAccessKeyId: dto.awsAccessKeyId,
       awsSecretAccessKey: dto.awsSecretAccessKey,
       awsRegion: dto.awsRegion,
@@ -138,22 +203,30 @@ export class SendService {
       bcc: string[] | undefined,
     ): Promise<ProviderResult> => {
       const { subject, html } = personalise(to);
-      const result = await this.sender.send(
-        dto.provider,
-        {
-          fromName: dto.fromName,
-          fromEmail,
-          to,
-          cc,
-          bcc,
-          subject,
-          // History keeps the /api/files URLs so it still renders in the app.
-          html: useInlineCids(html, inlineIds),
-          scheduledAtIso,
-          attachments: attachments.length ? attachments : undefined,
-        },
-        creds,
-      );
+      // From here on every attempt is logged, so a later error isn't logged twice.
+      state.logged = true;
+      const result = await this.sender
+        .send(
+          dto.provider,
+          {
+            fromName: dto.fromName,
+            fromEmail,
+            to,
+            cc,
+            bcc,
+            subject,
+            // History keeps the /api/files URLs so it still renders in the app.
+            html: useInlineCids(html, inlineIds),
+            scheduledAtIso,
+            attachments: attachments.length ? attachments : undefined,
+          },
+          creds,
+        )
+        .catch((err: unknown): ProviderResult => ({
+          ok: false,
+          status: 502,
+          error: errorText(err),
+        }));
       await this.emails.log({
         userId,
         provider: dto.provider,
@@ -233,6 +306,17 @@ function cleanCustomVariables(
     }
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+function errorText(err: unknown): string {
+  if (err instanceof HttpException) {
+    const res = err.getResponse();
+    if (typeof res === 'string') return res;
+    const msg = (res as { message?: unknown }).message;
+    if (Array.isArray(msg)) return msg.join(', ');
+    if (typeof msg === 'string') return msg;
+  }
+  return err instanceof Error ? err.message : 'Send failed';
 }
 
 export function htmlToPreview(html: string, max = 200): string {

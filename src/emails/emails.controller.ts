@@ -1,8 +1,11 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
+  Param,
   Post,
   Query,
   Res,
@@ -15,8 +18,13 @@ import { Roles } from '../auth/roles';
 import {
   ListEmailsQueryDto,
   ProviderCredentialsDto,
+  SaveMailKeyDto,
   SendEmailDto,
 } from './dto/email.dto';
+import {
+  isKeyProvider,
+  MailCredentialsService,
+} from './mail-credentials.service';
 import { EmailsService } from './emails.service';
 import { MailTestService } from './mail-test.service';
 import { SendService } from './send.service';
@@ -32,6 +40,7 @@ export class EmailsController {
     private readonly emails: EmailsService,
     private readonly sendService: SendService,
     private readonly mailTest: MailTestService,
+    private readonly credentials: MailCredentialsService,
   ) {}
 
   @Get('emails')
@@ -45,6 +54,11 @@ export class EmailsController {
         limit: query.limit,
       }),
     };
+  }
+
+  @Get('emails/:id')
+  get(@CurrentUser() user: RequestUser, @Param('id') id: string) {
+    return this.emails.get(user.id, id);
   }
 
   /** Bulk Send calls this in batches of 10; 60/min allows ~600 recipients a minute. */
@@ -63,7 +77,37 @@ export class EmailsController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(200)
   @Post('mail/test')
-  test(@Body() dto: ProviderCredentialsDto) {
+  async test(
+    @CurrentUser() user: RequestUser,
+    @Body() dto: ProviderCredentialsDto,
+  ) {
+    // No key typed: test the one saved on the server.
+    if (!dto.apiKey && isKeyProvider(dto.provider)) {
+      dto.apiKey = await this.credentials.apiKey(user.id, dto.provider);
+    }
     return this.mailTest.test(dto);
+  }
+
+  /** Which provider keys are saved (never the keys themselves). */
+  @Get('mail/credentials')
+  credentialStatus(@CurrentUser() user: RequestUser) {
+    return this.credentials.status(user.id);
+  }
+
+  @HttpCode(200)
+  @Post('mail/credentials')
+  saveKey(@CurrentUser() user: RequestUser, @Body() dto: SaveMailKeyDto) {
+    return this.credentials.save(user.id, dto.provider, dto.apiKey);
+  }
+
+  @Delete('mail/credentials/:provider')
+  removeKey(
+    @CurrentUser() user: RequestUser,
+    @Param('provider') provider: string,
+  ) {
+    if (!isKeyProvider(provider)) {
+      throw new BadRequestException('Unknown provider');
+    }
+    return this.credentials.remove(user.id, provider);
   }
 }

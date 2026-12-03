@@ -14,6 +14,7 @@ import { ContactsController } from '../src/contacts/contacts.controller';
 import { ContactsService } from '../src/contacts/contacts.service';
 import { EmailsController } from '../src/emails/emails.controller';
 import { EmailsService } from '../src/emails/emails.service';
+import { MailCredentialsService } from '../src/emails/mail-credentials.service';
 import { MailTestService } from '../src/emails/mail-test.service';
 import { SendService } from '../src/emails/send.service';
 import { TemplatesController } from '../src/templates/templates.controller';
@@ -34,12 +35,22 @@ describe('Content & sending HTTP (e2e)', () => {
     importRows: jest.fn(),
     exportAll: jest.fn(),
     shareCopies: jest.fn(),
+    getLists: jest.fn(),
+    deleteRole: jest.fn(),
+    renameGroup: jest.fn(),
+    bulkGroup: jest.fn(),
   };
   const users = { findById: jest.fn(), listByRole: jest.fn() };
   const templates = { list: jest.fn(), create: jest.fn() };
-  const emails = { list: jest.fn() };
+  const emails = { list: jest.fn(), get: jest.fn() };
   const sendService = { send: jest.fn() };
   const mailTest = { test: jest.fn() };
+  const credentials = {
+    status: jest.fn(),
+    save: jest.fn(),
+    remove: jest.fn(),
+    apiKey: jest.fn(),
+  };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -63,6 +74,7 @@ describe('Content & sending HTTP (e2e)', () => {
         { provide: EmailsService, useValue: emails },
         { provide: SendService, useValue: sendService },
         { provide: MailTestService, useValue: mailTest },
+        { provide: MailCredentialsService, useValue: credentials },
         { provide: UsersService, useValue: users },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
@@ -338,5 +350,88 @@ describe('Content & sending HTTP (e2e)', () => {
     );
     // .xlsx files are zip archives
     expect((res.body as Buffer).subarray(0, 2).toString()).toBe('PK');
+  });
+
+  it('serves role/group lists and saves group and role changes', async () => {
+    const server = app.getHttpServer();
+    contacts.getLists.mockResolvedValue({ roles: ['Others'], groups: [] });
+    await request(server)
+      .get('/api/contacts/lists')
+      .set('Cookie', cookie)
+      .expect(200, { roles: ['Others'], groups: [] });
+
+    contacts.bulkGroup.mockResolvedValue({ updated: 2 });
+    await request(server)
+      .post('/api/contacts/bulk-groups')
+      .set('Cookie', cookie)
+      .send({ ids: ['a', 'b'], group: ' VIP ', action: 'add' })
+      .expect(200, { updated: 2 });
+    expect(contacts.bulkGroup).toHaveBeenCalledWith(
+      'u1',
+      ['a', 'b'],
+      'VIP',
+      'add',
+    );
+    await request(server)
+      .post('/api/contacts/bulk-groups')
+      .set('Cookie', cookie)
+      .send({ ids: [], group: 'VIP', action: 'move' })
+      .expect(400);
+
+    contacts.renameGroup.mockResolvedValue({ roles: [], groups: ['B'] });
+    await request(server)
+      .post('/api/contacts/groups/rename')
+      .set('Cookie', cookie)
+      .send({ from: 'A', to: 'B' })
+      .expect(200);
+    contacts.deleteRole.mockResolvedValue({ roles: [], groups: [] });
+    await request(server)
+      .post('/api/contacts/roles/delete')
+      .set('Cookie', cookie)
+      .send({ name: 'Vendor' })
+      .expect(200);
+    expect(contacts.deleteRole).toHaveBeenCalledWith('u1', 'Vendor');
+  });
+
+  it('returns one sent email by id', async () => {
+    emails.get.mockResolvedValue({ id: 'e1', subject: 'Hi' });
+    await request(app.getHttpServer())
+      .get('/api/emails/e1')
+      .set('Cookie', cookie)
+      .expect(200, { id: 'e1', subject: 'Hi' });
+    expect(emails.get).toHaveBeenCalledWith('u1', 'e1');
+  });
+
+  it('saves provider keys on the server and tests the saved key', async () => {
+    const server = app.getHttpServer();
+    credentials.save.mockResolvedValue({
+      resend: { saved: true, hint: '1234' },
+    });
+    await request(server)
+      .post('/api/mail/credentials')
+      .set('Cookie', cookie)
+      .send({ provider: 'resend', apiKey: 're_12345678' })
+      .expect(200);
+    expect(credentials.save).toHaveBeenCalledWith(
+      'u1',
+      'resend',
+      're_12345678',
+    );
+    await request(server)
+      .post('/api/mail/credentials')
+      .set('Cookie', cookie)
+      .send({ provider: 'ses', apiKey: 'whatever-long' })
+      .expect(400);
+
+    credentials.apiKey.mockResolvedValue('re_saved');
+    mailTest.test.mockResolvedValue({ ok: true });
+    await request(server)
+      .post('/api/mail/test')
+      .set('Cookie', cookie)
+      .send({ provider: 'resend' })
+      .expect(200);
+    expect(mailTest.test).toHaveBeenCalledWith(
+      expect.objectContaining({ apiKey: 're_saved' }),
+    );
   });
 });

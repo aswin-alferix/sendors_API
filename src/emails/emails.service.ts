@@ -1,7 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { toApiList } from '../common/api-doc';
+import { toApi, toApiList } from '../common/api-doc';
 import { Email, type EmailStatus } from './email.schema';
 
 export type NewEmailLog = Omit<Email, 'id' | 'createdAt'>;
@@ -22,6 +22,12 @@ export class EmailsService {
       .lean()
       .exec();
     return toApiList(docs);
+  }
+
+  async get(userId: string, id: string) {
+    const doc = await this.emails.findOne({ userId, id }).lean().exec();
+    if (!doc) throw new NotFoundException('Email not found');
+    return toApi(doc);
   }
 
   /** Never throws: a failed log must not turn a successful send into an error. */

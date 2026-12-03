@@ -4,9 +4,11 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
   UploadedFile,
@@ -25,10 +27,14 @@ import {
 } from './contacts-io';
 import { ContactsService } from './contacts.service';
 import {
+  BulkGroupDto,
   CreateContactDto,
   ExportContactsQueryDto,
+  GroupOrderDto,
   ImportContactsQueryDto,
   ImportTemplateQueryDto,
+  NameDto,
+  RenameDto,
   ShareContactsDto,
   UpdateContactDto,
 } from './dto/contact.dto';
@@ -141,6 +147,58 @@ export class ContactsController {
       ...result,
       recipient: { name: recipient.name, email: recipient.email },
     };
+  }
+
+  /** Role and group lists for the contacts page, Bulk Send and dialogs. */
+  @Get('lists')
+  lists(@CurrentUser() user: RequestUser) {
+    return this.contacts.getLists(user.id);
+  }
+
+  @Post('roles')
+  addRole(@CurrentUser() user: RequestUser, @Body() dto: NameDto) {
+    return this.contacts.addRole(user.id, dto.name);
+  }
+
+  @HttpCode(200)
+  @Post('roles/rename')
+  renameRole(@CurrentUser() user: RequestUser, @Body() dto: RenameDto) {
+    return this.contacts.renameRole(user.id, dto.from, dto.to);
+  }
+
+  @HttpCode(200)
+  @Post('roles/delete')
+  deleteRole(@CurrentUser() user: RequestUser, @Body() dto: NameDto) {
+    return this.contacts.deleteRole(user.id, dto.name);
+  }
+
+  @Post('groups')
+  addGroup(@CurrentUser() user: RequestUser, @Body() dto: NameDto) {
+    return this.contacts.addGroup(user.id, dto.name);
+  }
+
+  @HttpCode(200)
+  @Post('groups/rename')
+  renameGroup(@CurrentUser() user: RequestUser, @Body() dto: RenameDto) {
+    return this.contacts.renameGroup(user.id, dto.from, dto.to);
+  }
+
+  @HttpCode(200)
+  @Post('groups/delete')
+  deleteGroup(@CurrentUser() user: RequestUser, @Body() dto: NameDto) {
+    return this.contacts.deleteGroup(user.id, dto.name);
+  }
+
+  @Put('groups/order')
+  reorderGroups(@CurrentUser() user: RequestUser, @Body() dto: GroupOrderDto) {
+    return this.contacts.reorderGroups(user.id, dto.groups);
+  }
+
+  /** Add a group to, or remove it from, many contacts at once. */
+  @HttpCode(200)
+  @Post('bulk-groups')
+  bulkGroup(@CurrentUser() user: RequestUser, @Body() dto: BulkGroupDto) {
+    return this.contacts.bulkGroup(user.id, dto.ids, dto.group, dto.action);
   }
 
   @Patch(':id')

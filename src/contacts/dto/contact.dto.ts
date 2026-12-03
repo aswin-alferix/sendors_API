@@ -120,3 +120,49 @@ export class UpdateContactDto {
   @MaxLength(100, { each: true })
   groups?: string[];
 }
+
+export class NameDto {
+  @Transform(trimString)
+  @IsString()
+  @MinLength(1, { message: 'Enter a name' })
+  @MaxLength(100)
+  name!: string;
+}
+
+export class RenameDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  from!: string;
+
+  @Transform(trimString)
+  @IsString()
+  @MinLength(1, { message: 'Enter a name' })
+  @MaxLength(100)
+  to!: string;
+}
+
+export class GroupOrderDto {
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  groups!: string[];
+}
+
+export class BulkGroupDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Pick at least one contact' })
+  @ArrayMaxSize(5000)
+  @IsString({ each: true })
+  ids!: string[];
+
+  @Transform(trimString)
+  @IsString()
+  @MinLength(1, { message: 'Pick a group' })
+  @MaxLength(100)
+  group!: string;
+
+  @IsIn(['add', 'remove'])
+  action!: 'add' | 'remove';
+}

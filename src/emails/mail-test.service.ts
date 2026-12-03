@@ -40,15 +40,11 @@ export class MailTestService {
         return { ok: true, senderAddress: cfg.senderAddress };
       }
       case 'ses':
-        if (!dto.awsAccessKeyId || !dto.awsSecretAccessKey || !dto.awsRegion) {
-          throw new BadRequestException(
-            'Access key, secret, and region are all required for SES',
-          );
-        }
-        return {
-          ok: true,
-          note: 'SES credentials saved. End-to-end send is not yet wired up — Resend, SendGrid or Microsoft 365 recommended for now.',
-        };
+        // Sending through SES isn't built yet, so don't report a passing test.
+        throw new HttpException(
+          "AWS SES isn't available yet. Use Microsoft 365, Resend or SendGrid.",
+          501,
+        );
     }
   }
 }
