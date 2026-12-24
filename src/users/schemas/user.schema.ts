@@ -64,6 +64,18 @@ export class User {
   @Prop({ type: SsoIdentitySchema })
   sso?: SsoIdentity;
 
+  /**
+   * "YYYY-MM-DD", entered by the user in Settings → Profile. A plain string,
+   * not a Date: a date of birth has no time zone and a Date can shift a day.
+   * Personal data: only ever returned to the user themselves.
+   */
+  @Prop({ type: String, default: null })
+  dateOfBirth?: string | null;
+
+  /** Date of joining (work anniversary), "YYYY-MM-DD", entered by the user. */
+  @Prop({ type: String, default: null })
+  dateOfJoining?: string | null;
+
   createdAt!: Date;
   updatedAt!: Date;
 }

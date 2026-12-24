@@ -23,7 +23,45 @@ export class MailCredentials {
 
   @Prop()
   sendgridApiKeyHint?: string;
+
+  // ── Delivery tracking webhooks (see delivery/webhook-registration.service.ts)
+  // The token goes in the webhook URL and tells us whose secret to verify with.
+
+  @Prop()
+  resendWebhookId?: string;
+
+  /** Resend signing secret (whsec_...), encrypted with TokenCipherService. */
+  @Prop()
+  resendWebhookSecretEnc?: string;
+
+  @Prop()
+  resendWebhookToken?: string;
+
+  @Prop()
+  sendgridWebhookId?: string;
+
+  /** SendGrid's public key for signed events (not a secret). */
+  @Prop()
+  sendgridWebhookPublicKey?: string;
+
+  @Prop()
+  sendgridWebhookToken?: string;
+
+  /** Why the last webhook registration failed, shown in Settings → Mail. */
+  @Prop()
+  resendTrackingError?: string;
+
+  @Prop()
+  sendgridTrackingError?: string;
 }
 
 export const MailCredentialsSchema =
   SchemaFactory.createForClass(MailCredentials);
+MailCredentialsSchema.index(
+  { resendWebhookToken: 1 },
+  { unique: true, sparse: true },
+);
+MailCredentialsSchema.index(
+  { sendgridWebhookToken: 1 },
+  { unique: true, sparse: true },
+);

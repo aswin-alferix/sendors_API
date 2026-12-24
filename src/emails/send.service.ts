@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ContactsService } from '../contacts/contacts.service';
+import { newId } from '../common/api-doc';
 import { FilesService } from '../files/files.service';
 import {
   buildAttachments,
@@ -23,6 +24,7 @@ import {
   substitute,
 } from '../mail/substitute';
 import { SignaturesService } from '../signatures/signatures.service';
+import { initialRecipients } from './delivery/delivery-update';
 import type { SendEmailDto } from './dto/email.dto';
 import { EmailsService } from './emails.service';
 import {
@@ -95,15 +97,24 @@ export class SendService {
         ? dto.to.map((t) => [t])
         : [dto.to];
     for (const to of groups) {
+      const cc = groups.length === 1 && dto.cc?.length ? dto.cc : undefined;
+      const bcc = groups.length === 1 && dto.bcc?.length ? dto.bcc : undefined;
+      const now = new Date();
       await this.emails.log({
         userId,
         provider: dto.provider,
         status: 'failed',
+        statusUpdatedAt: now,
+        recipients: initialRecipients(
+          [...to, ...(cc ?? []), ...(bcc ?? [])],
+          'failed',
+          now,
+        ),
         fromName: dto.fromName ?? '',
         fromEmail: fromEmail || 'unknown',
         to,
-        cc: groups.length === 1 && dto.cc?.length ? dto.cc : undefined,
-        bcc: groups.length === 1 && dto.bcc?.length ? dto.bcc : undefined,
+        cc,
+        bcc,
         subject: dto.subject || '(no subject)',
         bodyPreview: htmlToPreview(dto.html ?? ''),
         body: dto.html ?? '',
@@ -203,6 +214,9 @@ export class SendService {
       bcc: string[] | undefined,
     ): Promise<ProviderResult> => {
       const { subject, html } = personalise(to);
+      // Created up front so the provider can carry it as a tag and delivery
+      // webhooks can find this log row.
+      const logId = newId();
       // From here on every attempt is logged, so a later error isn't logged twice.
       state.logged = true;
       const result = await this.sender
@@ -219,6 +233,7 @@ export class SendService {
             html: useInlineCids(html, inlineIds),
             scheduledAtIso,
             attachments: attachments.length ? attachments : undefined,
+            trackingId: logId,
           },
           creds,
         )
@@ -227,11 +242,24 @@ export class SendService {
           status: 502,
           error: errorText(err),
         }));
+      const status = result.ok
+        ? scheduledAtIso
+          ? 'scheduled'
+          : 'sent'
+        : 'failed';
+      const now = new Date();
       await this.emails.log({
+        id: logId,
         userId,
         provider: dto.provider,
         providerMessageId: result.id,
-        status: result.ok ? (scheduledAtIso ? 'scheduled' : 'sent') : 'failed',
+        status,
+        statusUpdatedAt: now,
+        recipients: initialRecipients(
+          [...to, ...(cc ?? []), ...(bcc ?? [])],
+          status,
+          now,
+        ),
         fromName: dto.fromName,
         fromEmail,
         to,
@@ -241,7 +269,7 @@ export class SendService {
         bodyPreview: htmlToPreview(html),
         body: html,
         scheduledAt: scheduledAtIso ? new Date(scheduledAtIso) : undefined,
-        sentAt: result.ok && !scheduledAtIso ? new Date() : undefined,
+        sentAt: result.ok && !scheduledAtIso ? now : undefined,
         error: result.ok ? undefined : result.error,
       });
       return result;

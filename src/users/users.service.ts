@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
@@ -8,6 +12,8 @@ import {
   UserDocument,
 } from './schemas/user.schema';
 import { DEFAULT_ROLE, type Role } from '../auth/roles';
+import type { UpdateMyProfileDto } from './dto/update-my-profile.dto';
+import { profileDatesError } from './profile-dates';
 
 export interface PublicUser {
   id: string;
@@ -20,6 +26,9 @@ export interface PublicUser {
     email: string | null;
     status: MicrosoftAccount['status'] | null;
   };
+  /** "YYYY-MM-DD" or null. Only ever sent to the user themselves. */
+  dateOfBirth: string | null;
+  dateOfJoining: string | null;
   createdAt: Date;
 }
 
@@ -141,6 +150,44 @@ export class UsersService {
       .exec();
   }
 
+  /**
+   * The user's own profile dates. Only fields present in the request change
+   * (null clears one); the rules are checked against the resulting pair, so
+   * changing one date is still validated against the stored other one.
+   */
+  async updateMyProfile(
+    userId: string,
+    dto: UpdateMyProfileDto,
+  ): Promise<PublicUser> {
+    const user = await this.findById(userId);
+    if (!user) throw new UnauthorizedException('Account not found');
+
+    // With ES2023 class fields, an absent property is present but undefined.
+    const changes: Partial<Pick<User, 'dateOfBirth' | 'dateOfJoining'>> = {};
+    if (dto.dateOfBirth !== undefined) changes.dateOfBirth = dto.dateOfBirth;
+    if (dto.dateOfJoining !== undefined) {
+      changes.dateOfJoining = dto.dateOfJoining;
+    }
+    if (!Object.keys(changes).length) return this.toPublic(user);
+
+    const error = profileDatesError({
+      dateOfBirth: user.dateOfBirth ?? null,
+      dateOfJoining: user.dateOfJoining ?? null,
+      ...changes,
+    });
+    if (error) throw new BadRequestException(error);
+
+    const updated = await this.users
+      .findOneAndUpdate(
+        { _id: user._id },
+        { $set: changes },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    if (!updated) throw new UnauthorizedException('Account not found');
+    return this.toPublic(updated);
+  }
+
   toPublic(user: UserDocument): PublicUser {
     return {
       id: user.id,
@@ -153,6 +200,8 @@ export class UsersService {
         email: user.microsoft?.email ?? null,
         status: user.microsoft?.status ?? null,
       },
+      dateOfBirth: user.dateOfBirth ?? null,
+      dateOfJoining: user.dateOfJoining ?? null,
       createdAt: user.createdAt,
     };
   }

@@ -1,7 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { EnvironmentVariables } from '../config/env.validation';
-import type { OutgoingEmail, ProviderResult } from './mail.types';
+import {
+  TRACKING_HEADER,
+  type OutgoingEmail,
+  type ProviderResult,
+} from './mail.types';
 
 const TOKEN_TIMEOUT_MS = 10_000;
 const SEND_TIMEOUT_MS = 15_000;
@@ -124,6 +128,12 @@ export class GraphMailService {
     };
     if (cc.length) message.ccRecipients = recipients(cc);
     if (bcc.length) message.bccRecipients = recipients(bcc);
+    // Custom "x-" headers can only be set when the message is created.
+    if (email.trackingId) {
+      message.internetMessageHeaders = [
+        { name: TRACKING_HEADER, value: email.trackingId },
+      ];
+    }
     if (email.attachments?.length) {
       message.attachments = email.attachments.map((a) => ({
         '@odata.type': '#microsoft.graph.fileAttachment',

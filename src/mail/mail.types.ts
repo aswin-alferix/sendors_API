@@ -1,6 +1,15 @@
 export const PROVIDERS = ['resend', 'sendgrid', 'ses', 'graph'] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
 
+/** Resend tag / SendGrid custom arg that carries our Email.id to delivery events. */
+export const TRACKING_TAG = 'sendora_email_id';
+
+/**
+ * Custom header on Microsoft 365 (Graph) emails. Bounce reports (NDRs) quote
+ * the original headers, so this is how a bounce is matched to its email.
+ */
+export const TRACKING_HEADER = 'x-sendora-email-id';
+
 export interface MailAttachment {
   filename: string;
   contentType: string;
@@ -20,6 +29,11 @@ export interface OutgoingEmail {
   html: string;
   scheduledAtIso?: string;
   attachments?: MailAttachment[];
+  /**
+   * Our Email.id. Sent as a Resend tag / SendGrid custom arg so delivery
+   * webhooks can be matched back to the logged email.
+   */
+  trackingId?: string;
 }
 
 export interface ProviderResult {

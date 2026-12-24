@@ -4,7 +4,8 @@ import { Model } from 'mongoose';
 import { toApi, toApiList } from '../common/api-doc';
 import { Email, type EmailStatus } from './email.schema';
 
-export type NewEmailLog = Omit<Email, 'id' | 'createdAt'>;
+/** `id` is normally created before sending, so the provider can be given it as a tag. */
+export type NewEmailLog = Omit<Email, 'id' | 'createdAt'> & { id?: string };
 
 @Injectable()
 export class EmailsService {

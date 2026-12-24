@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { GraphMailService } from './graph-mail.service';
-import type {
-  OutgoingEmail,
-  ProviderCredentials,
-  ProviderId,
-  ProviderResult,
+import {
+  TRACKING_TAG,
+  type OutgoingEmail,
+  type ProviderCredentials,
+  type ProviderId,
+  type ProviderResult,
 } from './mail.types';
 
 function fromHeader(name: string, email: string) {
@@ -54,6 +55,10 @@ async function sendViaResend(
   if (email.cc?.length) payload.cc = email.cc;
   if (email.bcc?.length) payload.bcc = email.bcc;
   if (email.scheduledAtIso) payload.scheduled_at = email.scheduledAtIso;
+  // Tag values allow ASCII letters, numbers, _ and -; our ids are UUIDs.
+  if (email.trackingId) {
+    payload.tags = [{ name: TRACKING_TAG, value: email.trackingId }];
+  }
   if (email.attachments?.length) {
     payload.attachments = email.attachments.map((a) => ({
       filename: a.filename,
@@ -105,6 +110,10 @@ async function sendViaSendGrid(
   if (email.bcc?.length) {
     personalizations.bcc = email.bcc.map((e) => ({ email: e }));
   }
+  // Echoed back as a top-level key on every Event Webhook event.
+  if (email.trackingId) {
+    personalizations.custom_args = { [TRACKING_TAG]: email.trackingId };
+  }
   if (email.scheduledAtIso) {
     personalizations.send_at = Math.floor(
       new Date(email.scheduledAtIso).getTime() / 1000,
@@ -135,7 +144,11 @@ async function sendViaSendGrid(
       }),
       signal: AbortSignal.timeout(15_000),
     });
-    if (r.status === 202) return { ok: true, status: 202 };
+    if (r.status === 202) {
+      // The id later events carry in sg_message_id (before the first ".").
+      const id = r.headers.get('x-message-id') ?? undefined;
+      return { ok: true, status: 202, id };
+    }
     const data = (await r.json().catch(() => ({}))) as {
       errors?: Array<{ message?: string }>;
     };

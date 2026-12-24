@@ -13,7 +13,10 @@ import {
 } from './config/env.validation';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody: delivery webhooks verify signatures over the exact bytes sent.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
   const config =
     app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
 

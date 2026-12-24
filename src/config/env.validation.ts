@@ -3,6 +3,7 @@ import { plainToInstance } from 'class-transformer';
 import {
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -133,6 +134,26 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   OPENAI_API_KEY?: string;
+
+  /**
+   * Microsoft 365 bounce tracking: reads delivery reports from the
+   * MAIL_SENDER_ADDRESS Inbox (needs the Graph Application permission
+   * Mail.Read). On whenever Microsoft 365 sending is configured; set to
+   * "false" to turn it off.
+   */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  GRAPH_BOUNCE_TRACKING?: 'true' | 'false';
+
+  /**
+   * Optional: public URL of this API (e.g. https://api.sendora.example.com),
+   * used to register Resend/SendGrid delivery webhooks when a user saves a key.
+   * Leave unset locally: registration is skipped and Resend emails are still
+   * updated by the reconcile job every 10 minutes.
+   */
+  @IsOptional()
+  @IsUrl({ require_tld: false, require_protocol: true })
+  WEBHOOK_BASE_URL?: string;
 
   /** OpenAI image model used for generate and edit. */
   @IsString()

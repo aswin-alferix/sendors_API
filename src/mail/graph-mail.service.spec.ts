@@ -84,6 +84,29 @@ describe('GraphMailService', () => {
     ]);
   });
 
+  it('stamps the email with the tracking header used to match bounces', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        json(200, { access_token: 'tok', expires_in: 3600 }),
+      )
+      .mockResolvedValueOnce(json(202, {}));
+    await makeService().send({
+      fromName: '',
+      fromEmail: '',
+      to: ['a@x.com'],
+      subject: 's',
+      html: 'h',
+      trackingId: '0b6f2c1e-3f43-4d0a-9a51-1f2b3c4d5e6f',
+    });
+    const payload = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(payload.message.internetMessageHeaders).toEqual([
+      {
+        name: 'x-sendora-email-id',
+        value: '0b6f2c1e-3f43-4d0a-9a51-1f2b3c4d5e6f',
+      },
+    ]);
+  });
+
   it('retries 429 and reuses the cached token', async () => {
     fetchMock
       .mockResolvedValueOnce(
