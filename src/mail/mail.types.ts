@@ -45,9 +45,14 @@ export interface ProviderResult {
   error?: string;
 }
 
-/** Credentials the browser supplies for Resend/SendGrid/SES (Graph uses server env). */
+/** Credentials for one send: Resend/SendGrid/SES keys, or the user's Microsoft token. */
 export interface ProviderCredentials {
   apiKey?: string;
+  /**
+   * Microsoft 365: the signed-in user's own delegated Graph token. Mail sent
+   * with it always goes out from that user's mailbox.
+   */
+  graphAccessToken?: string;
   awsAccessKeyId?: string;
   awsSecretAccessKey?: string;
   awsRegion?: string;

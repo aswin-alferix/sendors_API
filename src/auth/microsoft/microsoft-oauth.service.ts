@@ -232,6 +232,17 @@ export class MicrosoftOAuthService {
    * when needed. Used by the sending pipeline.
    */
   async getAccessToken(userId: string): Promise<string> {
+    return (await this.getMailbox(userId)).accessToken;
+  }
+
+  /**
+   * The user's own connected mailbox: its address and a valid delegated
+   * access token (refreshed when needed). Sending with this token can only
+   * ever send as this user.
+   */
+  async getMailbox(
+    userId: string,
+  ): Promise<{ email: string; accessToken: string }> {
     const user = await this.users.findByIdWithMicrosoftTokens(userId);
     const ms = user?.microsoft;
     if (!ms?.refreshTokenEnc)
@@ -244,7 +255,10 @@ export class MicrosoftOAuthService {
       ms.accessTokenExpiresAt &&
       ms.accessTokenExpiresAt.getTime() > Date.now()
     ) {
-      return this.cipher.decrypt(ms.accessTokenEnc);
+      return {
+        email: ms.email,
+        accessToken: this.cipher.decrypt(ms.accessTokenEnc),
+      };
     }
 
     try {
@@ -258,7 +272,7 @@ export class MicrosoftOAuthService {
           tokens.refresh_token ?? this.cipher.decrypt(ms.refreshTokenEnc),
       });
       await this.users.updateMicrosoftTokens(userId, encrypted);
-      return tokens.access_token;
+      return { email: ms.email, accessToken: tokens.access_token };
     } catch (err) {
       if (
         err instanceof MicrosoftAuthError &&

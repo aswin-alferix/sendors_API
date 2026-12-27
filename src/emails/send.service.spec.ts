@@ -1,7 +1,5 @@
-import {
-  BadRequestException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { MicrosoftAuthError } from '../auth/microsoft/microsoft-oauth.service';
 import { SendService } from './send.service';
 import type { SendEmailDto } from './dto/email.dto';
 
@@ -30,12 +28,16 @@ describe('SendService', () => {
   const sender = { send: jest.fn() };
   const files = { getMany: jest.fn() };
   const credentials = { apiKey: jest.fn() };
-  const graph = { config: { senderAddress: 'noreply@alferix.com' } as unknown };
+  // The signed-in user's own Microsoft 365 mailbox.
+  const microsoft = { getMailbox: jest.fn() };
   let service: SendService;
 
   beforeEach(() => {
     jest.resetAllMocks();
-    graph.config = { senderAddress: 'noreply@alferix.com' };
+    microsoft.getMailbox.mockResolvedValue({
+      email: 'aswin@alferix.com',
+      accessToken: 'user-token',
+    });
     // Stored with different capitalisation than the recipient typed.
     contacts.findByEmails.mockResolvedValue([
       {
@@ -53,29 +55,32 @@ describe('SendService', () => {
       signatures as any,
       emails as any,
       sender as any,
-      graph as any,
+      microsoft as any,
       files as any,
       credentials as any,
     );
   });
 
-  it('personalises from contacts matched case-insensitively and sends from the Graph mailbox', async () => {
+  it('personalises from contacts and sends from the signed-in user’s own mailbox', async () => {
     const out = await service.send(
       'u1',
       makeDto({ customVariables: { 'Start Date': 'Dec 1' } }),
     );
 
     expect(out).toEqual({ status: 200, body: { ok: true, id: undefined } });
-    const [provider, email] = sender.send.mock.calls[0];
+    const [provider, email, creds] = sender.send.mock.calls[0];
     expect(provider).toBe('graph');
-    expect(email.fromEmail).toBe('noreply@alferix.com');
+    expect(microsoft.getMailbox).toHaveBeenCalledWith('u1');
+    // Not the address in the request: the user's own mailbox and token.
+    expect(email.fromEmail).toBe('aswin@alferix.com');
+    expect(creds.graphAccessToken).toBe('user-token');
     expect(email.subject).toBe('Hi Jane Doe');
     expect(email.html).toContain('Hello Jane Doe at Acme, starts Dec 1');
     expect(emails.log).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'u1',
         status: 'sent',
-        fromEmail: 'noreply@alferix.com',
+        fromEmail: 'aswin@alferix.com',
         to: ['Jane@Acme.com'],
       }),
     );
@@ -133,10 +138,18 @@ describe('SendService', () => {
     expect(contacts.recordEmailed).not.toHaveBeenCalled();
   });
 
-  it('refuses Microsoft 365 when the server is not configured', async () => {
-    graph.config = null;
+  it('refuses Microsoft 365 until the user connects their own mailbox', async () => {
+    microsoft.getMailbox.mockRejectedValue(
+      new MicrosoftAuthError('mailbox_not_connected'),
+    );
+    await expect(service.send('u1', makeDto())).rejects.toThrow(
+      /Connect your Microsoft 365 mailbox/,
+    );
+    microsoft.getMailbox.mockRejectedValue(
+      new MicrosoftAuthError('reconnect_required'),
+    );
     await expect(service.send('u1', makeDto())).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
+      ConflictException,
     );
     expect(sender.send).not.toHaveBeenCalled();
   });
@@ -162,13 +175,15 @@ describe('SendService', () => {
   });
 
   it('logs rejected sends as failed so they are counted', async () => {
-    graph.config = null;
+    microsoft.getMailbox.mockRejectedValue(
+      new MicrosoftAuthError('mailbox_not_connected'),
+    );
     await expect(
       service.send(
         'u1',
         makeDto({ to: ['a@x.com', 'b@x.com'], sendSeparately: true }),
       ),
-    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(emails.log).toHaveBeenCalledTimes(2);
     expect(emails.log).toHaveBeenCalledWith(
       expect.objectContaining({

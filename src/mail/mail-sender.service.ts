@@ -24,7 +24,7 @@ export class MailSenderService {
   ): Promise<ProviderResult> {
     switch (provider) {
       case 'graph':
-        return this.graph.send(email);
+        return this.graph.send(email, creds.graphAccessToken);
       case 'resend':
         return sendViaResend(email, creds.apiKey);
       case 'sendgrid':

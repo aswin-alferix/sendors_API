@@ -1,4 +1,4 @@
-import { GRAPH_NOT_CONFIGURED, GraphMailService } from './graph-mail.service';
+import { GraphMailService, MAILBOX_NOT_CONNECTED } from './graph-mail.service';
 
 const ENV = {
   AZURE_AD_TENANT_ID: 'tenant',
@@ -31,51 +31,51 @@ describe('GraphMailService', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  it('is disabled when any setting is missing', async () => {
-    const svc = makeService({ ...ENV, AZURE_AD_CLIENT_SECRET: undefined });
-    expect(svc.config).toBeNull();
+  it('refuses to send without the user’s own mailbox token', async () => {
     await expect(
-      svc.send({
-        fromName: '',
-        fromEmail: '',
-        to: ['a@x.com'],
-        subject: 's',
-        html: 'h',
-      }),
-    ).resolves.toEqual({ ok: false, status: 503, error: GRAPH_NOT_CONFIGURED });
+      makeService().send(
+        {
+          fromName: '',
+          fromEmail: '',
+          to: ['a@x.com'],
+          subject: 's',
+          html: 'h',
+        },
+        undefined,
+      ),
+    ).resolves.toEqual({
+      ok: false,
+      status: 409,
+      error: MAILBOX_NOT_CONNECTED,
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('prefers MAIL_APP_CLIENT_ID, sends from the configured mailbox and de-duplicates recipients', async () => {
-    fetchMock
-      .mockResolvedValueOnce(
-        json(200, { access_token: 'tok', expires_in: 3600 }),
-      )
-      .mockResolvedValueOnce(json(202, {}));
+  it('sends from the signed-in user’s mailbox (/me) and de-duplicates recipients', async () => {
+    fetchMock.mockResolvedValueOnce(json(202, {}));
     const svc = makeService();
 
-    const res = await svc.send({
-      fromName: 'Aswin',
-      fromEmail: 'whatever@x.com',
-      to: ['A@x.com', 'a@x.com', ' '],
-      cc: ['a@x.com', 'c@x.com'],
-      subject: 'Hi',
-      html: '<p>x</p>',
-    });
+    const res = await svc.send(
+      {
+        fromName: 'Aswin',
+        fromEmail: 'someone.else@alferix.com',
+        to: ['A@x.com', 'a@x.com', ' '],
+        cc: ['a@x.com', 'c@x.com'],
+        subject: 'Hi',
+        html: '<p>x</p>',
+      },
+      'user-token',
+    );
 
     expect(res).toEqual({ ok: true, status: 202 });
-    const tokenBody = String(fetchMock.mock.calls[0][1].body);
-    expect(tokenBody).toContain('client_id=mail-app');
-    expect(tokenBody).toContain('grant_type=client_credentials');
-    const [url, init] = fetchMock.mock.calls[1];
-    expect(url).toBe(
-      'https://graph.microsoft.com/v1.0/users/noreply%40alferix.com/sendMail',
-    );
+    // No app-only (client credentials) token: only the send call.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://graph.microsoft.com/v1.0/me/sendMail');
+    expect(init.headers.Authorization).toBe('Bearer user-token');
     const payload = JSON.parse(init.body);
-    expect(payload.message.from.emailAddress).toEqual({
-      name: 'Aswin',
-      address: 'noreply@alferix.com',
-    });
+    // The request can't pick a different sender.
+    expect(payload.message.from).toBeUndefined();
     expect(payload.message.toRecipients).toEqual([
       { emailAddress: { address: 'A@x.com' } },
     ]);
@@ -85,20 +85,19 @@ describe('GraphMailService', () => {
   });
 
   it('stamps the email with the tracking header used to match bounces', async () => {
-    fetchMock
-      .mockResolvedValueOnce(
-        json(200, { access_token: 'tok', expires_in: 3600 }),
-      )
-      .mockResolvedValueOnce(json(202, {}));
-    await makeService().send({
-      fromName: '',
-      fromEmail: '',
-      to: ['a@x.com'],
-      subject: 's',
-      html: 'h',
-      trackingId: '0b6f2c1e-3f43-4d0a-9a51-1f2b3c4d5e6f',
-    });
-    const payload = JSON.parse(fetchMock.mock.calls[1][1].body);
+    fetchMock.mockResolvedValueOnce(json(202, {}));
+    await makeService().send(
+      {
+        fromName: '',
+        fromEmail: '',
+        to: ['a@x.com'],
+        subject: 's',
+        html: 'h',
+        trackingId: '0b6f2c1e-3f43-4d0a-9a51-1f2b3c4d5e6f',
+      },
+      'user-token',
+    );
+    const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(payload.message.internetMessageHeaders).toEqual([
       {
         name: 'x-sendora-email-id',
@@ -107,11 +106,8 @@ describe('GraphMailService', () => {
     ]);
   });
 
-  it('retries 429 and reuses the cached token', async () => {
+  it('retries 429', async () => {
     fetchMock
-      .mockResolvedValueOnce(
-        json(200, { access_token: 'tok', expires_in: 3600 }),
-      )
       .mockResolvedValueOnce(json(429, {}))
       .mockResolvedValueOnce(json(202, {}))
       .mockResolvedValueOnce(json(202, {}));
@@ -124,32 +120,39 @@ describe('GraphMailService', () => {
       html: 'h',
     };
 
-    await expect(svc.send(email)).resolves.toEqual({ ok: true, status: 202 });
-    await expect(svc.send(email)).resolves.toEqual({ ok: true, status: 202 });
-    // 1 token + 2 attempts + 1 send; no second token request.
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await expect(svc.send(email, 'tok')).resolves.toEqual({
+      ok: true,
+      status: 202,
+    });
+    await expect(svc.send(email, 'tok')).resolves.toEqual({
+      ok: true,
+      status: 202,
+    });
+    // 2 attempts + 1 send.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('does not retry permission errors and surfaces Graph’s message', async () => {
-    fetchMock
-      .mockResolvedValueOnce(json(200, { access_token: 'tok' }))
-      .mockResolvedValueOnce(
-        json(403, {
-          error: { code: 'ErrorAccessDenied', message: 'Access is denied.' },
-        }),
-      );
-    const res = await makeService().send({
-      fromName: '',
-      fromEmail: '',
-      to: ['a@x.com'],
-      subject: 's',
-      html: 'h',
-    });
+    fetchMock.mockResolvedValueOnce(
+      json(403, {
+        error: { code: 'ErrorAccessDenied', message: 'Access is denied.' },
+      }),
+    );
+    const res = await makeService().send(
+      {
+        fromName: '',
+        fromEmail: '',
+        to: ['a@x.com'],
+        subject: 's',
+        html: 'h',
+      },
+      'tok',
+    );
     expect(res).toEqual({
       ok: false,
       status: 403,
       error: 'ErrorAccessDenied: Access is denied.',
     });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

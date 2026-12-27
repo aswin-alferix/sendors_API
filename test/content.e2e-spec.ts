@@ -432,6 +432,7 @@ describe('Content & sending HTTP (e2e)', () => {
       .expect(200);
     expect(mailTest.test).toHaveBeenCalledWith(
       expect.objectContaining({ apiKey: 're_saved' }),
+      'u1',
     );
   });
 });

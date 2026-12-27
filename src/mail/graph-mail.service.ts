@@ -19,16 +19,26 @@ export interface GraphConfig {
   senderAddress: string;
 }
 
+/** Shown when Microsoft 365 is picked but the user hasn't connected their mailbox. */
+export const MAILBOX_NOT_CONNECTED =
+  'Connect your Microsoft 365 mailbox first: Settings → Email → Connect mailbox. Emails are sent from your own mailbox.';
+
+export const MAILBOX_RECONNECT_REQUIRED =
+  'Your Microsoft 365 connection has expired. Reconnect your mailbox in Settings → Email.';
+
 export const GRAPH_NOT_CONFIGURED =
   'Microsoft 365 is not configured on the server. Set AZURE_AD_TENANT_ID, MAIL_APP_CLIENT_ID (or AZURE_AD_CLIENT_ID), AZURE_AD_CLIENT_SECRET and MAIL_SENDER_ADDRESS in sendors_API/.env, then restart the API.';
 
 /**
- * Microsoft Graph mail, app-only (client credentials). Sends as one shared
- * mailbox via POST /users/{MAIL_SENDER_ADDRESS}/sendMail. The app needs the
- * Graph *Application* permission Mail.Send with admin consent.
+ * Microsoft Graph mail.
  *
- * This is separate from MicrosoftOAuthService, which handles *delegated*
- * sign-in and per-user mailbox linking.
+ * Sending is *delegated*: send() posts to /me/sendMail with the signed-in
+ * user's own token (MicrosoftOAuthService.getMailbox), so each email goes out
+ * from the mailbox of the person who sent it and can never be sent as anyone
+ * else.
+ *
+ * The app-only token (client credentials, MAIL_SENDER_ADDRESS) below is no
+ * longer used for sending; only bounce tracking (GraphBounceService) reads it.
  */
 @Injectable()
 export class GraphMailService {
@@ -95,10 +105,17 @@ export class GraphMailService {
     return data.access_token;
   }
 
-  /** Send one email. Retries throttling and transient errors with backoff. */
-  async send(email: OutgoingEmail): Promise<ProviderResult> {
-    const cfg = this.cfg;
-    if (!cfg) return { ok: false, status: 503, error: GRAPH_NOT_CONFIGURED };
+  /**
+   * Send one email from the mailbox that owns `accessToken` (the signed-in
+   * user's delegated token). Retries throttling and transient errors with backoff.
+   */
+  async send(
+    email: OutgoingEmail,
+    accessToken: string | undefined,
+  ): Promise<ProviderResult> {
+    if (!accessToken) {
+      return { ok: false, status: 409, error: MAILBOX_NOT_CONNECTED };
+    }
 
     const to = cleanList(email.to);
     if (!to.length) {
@@ -115,15 +132,10 @@ export class GraphMailService {
       new Set([...toSet, ...cc.map((e) => e.toLowerCase())]),
     );
 
+    // No "from": Graph sends from the token owner's own mailbox.
     const message: Record<string, unknown> = {
       subject: email.subject,
       body: { contentType: 'HTML', content: email.html },
-      from: {
-        emailAddress: {
-          name: email.fromName || undefined,
-          address: cfg.senderAddress,
-        },
-      },
       toRecipients: recipients(to),
     };
     if (cc.length) message.ccRecipients = recipients(cc);
@@ -145,14 +157,8 @@ export class GraphMailService {
       }));
     }
 
-    let token: string;
-    try {
-      token = await this.getToken();
-    } catch (err) {
-      return { ok: false, status: 502, error: errorMessage(err) };
-    }
-
-    const url = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(cfg.senderAddress)}/sendMail`;
+    const token = accessToken;
+    const url = 'https://graph.microsoft.com/v1.0/me/sendMail';
     for (let attempt = 1; attempt <= SEND_ATTEMPTS; attempt++) {
       const isLast = attempt === SEND_ATTEMPTS;
       try {

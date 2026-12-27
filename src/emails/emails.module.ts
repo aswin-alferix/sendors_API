@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { AuthModule } from '../auth/auth.module';
 import { ContactsModule } from '../contacts/contacts.module';
 import { FilesModule } from '../files/files.module';
 import { MailModule } from '../mail/mail.module';
@@ -31,6 +32,8 @@ import { SendService } from './send.service';
       { name: MailCredentials.name, schema: MailCredentialsSchema },
       { name: DeliveryCursor.name, schema: DeliveryCursorSchema },
     ]),
+    // MicrosoftOAuthService: each user's own mailbox token for Microsoft 365.
+    AuthModule,
     ContactsModule,
     SignaturesModule,
     MailModule,

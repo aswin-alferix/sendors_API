@@ -5,17 +5,24 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
-  GRAPH_NOT_CONFIGURED,
-  GraphMailService,
+  MicrosoftAuthError,
+  MicrosoftOAuthService,
+} from '../auth/microsoft/microsoft-oauth.service';
+import {
+  MAILBOX_NOT_CONNECTED,
+  MAILBOX_RECONNECT_REQUIRED,
 } from '../mail/graph-mail.service';
 import type { ProviderCredentialsDto } from './dto/email.dto';
 
 /** "Test Connection" in Settings → Mail: checks credentials without sending. */
 @Injectable()
 export class MailTestService {
-  constructor(private readonly graph: GraphMailService) {}
+  constructor(private readonly microsoft: MicrosoftOAuthService) {}
 
-  async test(dto: ProviderCredentialsDto): Promise<Record<string, unknown>> {
+  async test(
+    dto: ProviderCredentialsDto,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
     switch (dto.provider) {
       case 'resend':
         return checkKey('Resend', 'https://api.resend.com/domains', dto.apiKey);
@@ -26,18 +33,25 @@ export class MailTestService {
           dto.apiKey,
         );
       case 'graph': {
-        const cfg = this.graph.config;
-        if (!cfg) throw new BadRequestException(GRAPH_NOT_CONFIGURED);
+        // Checks the signed-in user's own mailbox; that's where mail is sent from.
         try {
-          await this.graph.getToken();
+          const mailbox = await this.microsoft.getMailbox(userId);
+          return { ok: true, senderAddress: mailbox.email };
         } catch (err) {
-          throw new UnauthorizedException(
-            err instanceof Error
-              ? err.message
-              : 'Microsoft token request failed',
-          );
+          if (err instanceof MicrosoftAuthError) {
+            if (err.code === 'mailbox_not_connected') {
+              throw new BadRequestException(MAILBOX_NOT_CONNECTED);
+            }
+            if (err.code === 'reconnect_required') {
+              throw new UnauthorizedException(MAILBOX_RECONNECT_REQUIRED);
+            }
+            throw new HttpException(
+              "Couldn't reach Microsoft 365. Try again.",
+              502,
+            );
+          }
+          throw err;
         }
-        return { ok: true, senderAddress: cfg.senderAddress };
       }
       case 'ses':
         // Sending through SES isn't built yet, so don't report a passing test.

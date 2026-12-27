@@ -1,9 +1,15 @@
 import {
+  BadGatewayException,
   BadRequestException,
+  ConflictException,
   HttpException,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import {
+  MicrosoftAuthError,
+  MicrosoftOAuthService,
+} from '../auth/microsoft/microsoft-oauth.service';
 import { ContactsService } from '../contacts/contacts.service';
 import { newId } from '../common/api-doc';
 import { FilesService } from '../files/files.service';
@@ -13,8 +19,8 @@ import {
   useInlineCids,
 } from '../mail/attachments';
 import {
-  GRAPH_NOT_CONFIGURED,
-  GraphMailService,
+  MAILBOX_NOT_CONNECTED,
+  MAILBOX_RECONNECT_REQUIRED,
 } from '../mail/graph-mail.service';
 import { MailSenderService } from '../mail/mail-sender.service';
 import type { ProviderCredentials, ProviderResult } from '../mail/mail.types';
@@ -59,7 +65,7 @@ export class SendService {
     private readonly signatures: SignaturesService,
     private readonly emails: EmailsService,
     private readonly sender: MailSenderService,
-    private readonly graph: GraphMailService,
+    private readonly microsoft: MicrosoftOAuthService,
     private readonly files: FilesService,
     private readonly credentials: MailCredentialsService,
   ) {}
@@ -86,12 +92,7 @@ export class SendService {
     err: unknown,
   ): Promise<void> {
     const error = errorText(err);
-    const fromEmail =
-      (dto.provider === 'graph'
-        ? this.graph.config?.senderAddress
-        : undefined) ??
-      dto.fromEmail ??
-      '';
+    const fromEmail = dto.fromEmail ?? '';
     const groups =
       dto.sendSeparately && dto.to.length > 1
         ? dto.to.map((t) => [t])
@@ -123,6 +124,33 @@ export class SendService {
     }
   }
 
+  /** The user's connected Microsoft 365 mailbox, or a clear error saying what to do. */
+  private async userMailbox(
+    userId: string,
+  ): Promise<{ email: string; accessToken: string }> {
+    try {
+      return await this.microsoft.getMailbox(userId);
+    } catch (err) {
+      if (err instanceof MicrosoftAuthError) {
+        if (err.code === 'mailbox_not_connected') {
+          throw new ConflictException(MAILBOX_NOT_CONNECTED);
+        }
+        if (err.code === 'reconnect_required') {
+          throw new ConflictException(MAILBOX_RECONNECT_REQUIRED);
+        }
+        if (err.code === 'not_configured') {
+          throw new ServiceUnavailableException(
+            'Microsoft 365 sign-in is not configured on the server (MS_CLIENT_ID and MS_CLIENT_SECRET).',
+          );
+        }
+        throw new BadGatewayException(
+          "Couldn't get access to your Microsoft 365 mailbox. Try again, or reconnect it in Settings → Email.",
+        );
+      }
+      throw err;
+    }
+  }
+
   private async sendInner(
     userId: string,
     dto: SendEmailDto,
@@ -138,19 +166,21 @@ export class SendService {
     }
 
     let fromEmail = dto.fromEmail;
+    let graphAccessToken: string | undefined;
     if (dto.provider === 'graph') {
-      const cfg = this.graph.config;
-      if (!cfg) throw new ServiceUnavailableException(GRAPH_NOT_CONFIGURED);
       if (scheduledAtIso) {
         throw new BadRequestException(
           "Scheduled sending isn't supported with Microsoft 365 yet. Send now instead.",
         );
       }
-      // Graph always sends from the configured mailbox.
-      fromEmail = cfg.senderAddress;
+      // Microsoft 365 sends from the signed-in user's own mailbox, never a shared one.
+      const mailbox = await this.userMailbox(userId);
+      fromEmail = mailbox.email;
+      graphAccessToken = mailbox.accessToken;
     }
 
     const creds: ProviderCredentials = {
+      graphAccessToken,
       // The key saved in Settings → Mail, unless the request brings its own.
       apiKey:
         dto.apiKey ||

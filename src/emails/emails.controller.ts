@@ -85,7 +85,7 @@ export class EmailsController {
     if (!dto.apiKey && isKeyProvider(dto.provider)) {
       dto.apiKey = await this.credentials.apiKey(user.id, dto.provider);
     }
-    return this.mailTest.test(dto);
+    return this.mailTest.test(dto, user.id);
   }
 
   /** Which provider keys are saved (never the keys themselves). */
