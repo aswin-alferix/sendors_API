@@ -21,6 +21,9 @@ export const MS_SCOPES = [
 const STATE_MAX_AGE_MS = 10 * 60 * 1000;
 const TOKEN_EXPIRY_SKEW_MS = 60 * 1000;
 const HTTP_TIMEOUT_MS = 15_000;
+/** How long a checked browser token is trusted before Graph is asked again. */
+const BROWSER_TOKEN_CACHE_MS = 10 * 60 * 1000;
+const BROWSER_TOKEN_CACHE_MAX = 500;
 const SINGLE_TENANT_ALIASES = new Set(['common', 'organizations', 'consumers']);
 /** OAuth errors meaning the user must sign in to Microsoft again. */
 const RECONNECT_ERRORS = new Set([
@@ -44,6 +47,7 @@ export type MicrosoftErrorCode =
   | 'session_expired'
   | 'mailbox_not_connected'
   | 'reconnect_required'
+  | 'wrong_account'
   | 'server_error';
 
 export class MicrosoftAuthError extends Error {
@@ -96,6 +100,11 @@ export interface MicrosoftCallbackResult {
 @Injectable()
 export class MicrosoftOAuthService {
   private readonly logger = new Logger(MicrosoftOAuthService.name);
+  /** sha256(token) → whose mailbox it is, so Bulk Send doesn't ask Graph on every batch. */
+  private readonly browserTokens = new Map<
+    string,
+    { userId: string; email: string; expiresAt: number }
+  >();
   private readonly clientId?: string;
   private readonly clientSecret?: string;
   private readonly tenant: string;
@@ -256,6 +265,68 @@ export class MicrosoftOAuthService {
    * access token (refreshed when needed). Sending with this token can only
    * ever send as this user.
    */
+  /**
+   * The mailbox behind a Mail.Send token the browser got from MSAL (SPA
+   * sign-in, no client secret). Graph says whose token it is, and it must be
+   * the signed-in Sendora user, so nobody can send from someone else's mailbox.
+   * The token is only used for this request and never stored.
+   */
+  async mailboxFromBrowserToken(
+    userId: string,
+    accessToken: string,
+  ): Promise<{ email: string; accessToken: string }> {
+    const key = createHash('sha256').update(accessToken).digest('base64url');
+    const hit = this.browserTokens.get(key);
+    if (hit && hit.userId === userId && hit.expiresAt > Date.now()) {
+      return { email: hit.email, accessToken };
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(
+        'https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName',
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+        },
+      );
+    } catch {
+      throw new MicrosoftAuthError('server_error');
+    }
+    // Expired, revoked, or missing User.Read: the browser must ask Microsoft again.
+    if (res.status === 401 || res.status === 403) {
+      throw new MicrosoftAuthError('reconnect_required');
+    }
+    if (!res.ok) throw new MicrosoftAuthError('server_error');
+    const me = (await res.json()) as {
+      id?: string;
+      mail?: string | null;
+      userPrincipalName?: string | null;
+    };
+    const email = (me.mail || me.userPrincipalName || '').toLowerCase();
+    if (!email) throw new MicrosoftAuthError('missing_email');
+
+    const user = await this.users.findById(userId);
+    if (!user) throw new MicrosoftAuthError('session_expired');
+    // Microsoft sign-in users: same Microsoft account (object id). Others: same email.
+    const sameAccount = user.sso?.oid
+      ? user.sso.oid === me.id
+      : [me.mail, me.userPrincipalName].some(
+          (e) => !!e && e.toLowerCase() === user.email.toLowerCase(),
+        );
+    if (!sameAccount) throw new MicrosoftAuthError('wrong_account');
+
+    if (this.browserTokens.size >= BROWSER_TOKEN_CACHE_MAX) {
+      this.browserTokens.clear();
+    }
+    this.browserTokens.set(key, {
+      userId,
+      email,
+      expiresAt: Date.now() + BROWSER_TOKEN_CACHE_MS,
+    });
+    return { email, accessToken };
+  }
+
   async getMailbox(
     userId: string,
   ): Promise<{ email: string; accessToken: string }> {

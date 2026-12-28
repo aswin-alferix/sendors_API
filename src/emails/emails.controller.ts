@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   Param,
   Post,
@@ -28,6 +29,9 @@ import {
 import { EmailsService } from './emails.service';
 import { MailTestService } from './mail-test.service';
 import { SendService } from './send.service';
+
+/** Microsoft 365: the Mail.Send token the browser got from MSAL (SPA sign-in). */
+const GRAPH_TOKEN_HEADER = 'x-graph-token';
 
 /**
  * Paths match the old Next.js routes (/api/emails, /api/send, /api/mail/test)
@@ -68,8 +72,13 @@ export class EmailsController {
     @CurrentUser() user: RequestUser,
     @Body() dto: SendEmailDto,
     @Res({ passthrough: true }) res: Response,
+    @Headers(GRAPH_TOKEN_HEADER) graphToken?: string,
   ) {
-    const outcome = await this.sendService.send(user.id, dto);
+    const outcome = await this.sendService.send(
+      user.id,
+      dto,
+      graphToken || undefined,
+    );
     res.status(outcome.status);
     return outcome.body;
   }
@@ -80,12 +89,13 @@ export class EmailsController {
   async test(
     @CurrentUser() user: RequestUser,
     @Body() dto: ProviderCredentialsDto,
+    @Headers(GRAPH_TOKEN_HEADER) graphToken?: string,
   ) {
     // No key typed: test the one saved on the server.
     if (!dto.apiKey && isKeyProvider(dto.provider)) {
       dto.apiKey = await this.credentials.apiKey(user.id, dto.provider);
     }
-    return this.mailTest.test(dto, user.id);
+    return this.mailTest.test(dto, user.id, graphToken || undefined);
   }
 
   /** Which provider keys are saved (never the keys themselves). */

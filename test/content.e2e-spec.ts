@@ -191,6 +191,8 @@ describe('Content & sending HTTP (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post('/api/send')
       .set('Cookie', cookie)
+      // Microsoft 365 token from the browser's MSAL sign-in.
+      .set('X-Graph-Token', 'browser-token')
       .send({
         provider: 'graph',
         fromName: 'Aswin',
@@ -206,6 +208,7 @@ describe('Content & sending HTTP (e2e)', () => {
     expect(sendService.send).toHaveBeenCalledWith(
       'u1',
       expect.objectContaining({ provider: 'graph', sendSeparately: true }),
+      'browser-token',
     );
   });
 
@@ -433,6 +436,7 @@ describe('Content & sending HTTP (e2e)', () => {
     expect(mailTest.test).toHaveBeenCalledWith(
       expect.objectContaining({ apiKey: 're_saved' }),
       'u1',
+      undefined,
     );
   });
 });

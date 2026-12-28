@@ -21,7 +21,15 @@ export interface GraphConfig {
 
 /** Shown when Microsoft 365 is picked but the user hasn't connected their mailbox. */
 export const MAILBOX_NOT_CONNECTED =
-  'Connect your Microsoft 365 mailbox first: Settings → Email → Connect mailbox. Emails are sent from your own mailbox.';
+  "Microsoft 365 didn't get permission to send from your mailbox. Send again and approve the Microsoft prompt.";
+
+/** The browser's Microsoft token was rejected (expired or revoked). */
+export const MAILBOX_TOKEN_EXPIRED =
+  'Your Microsoft sign-in has expired. Send again to sign in to Microsoft.';
+
+/** The browser's Microsoft token belongs to someone other than the signed-in Sendora user. */
+export const MAILBOX_WRONG_ACCOUNT =
+  "You're signed in to Microsoft with a different account from your Sendora account. Sign in to Microsoft as yourself and send again.";
 
 export const MAILBOX_RECONNECT_REQUIRED =
   'Your Microsoft 365 connection has expired. Reconnect your mailbox in Settings → Email.';

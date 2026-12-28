@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   Injectable,
   ServiceUnavailableException,
@@ -21,6 +22,8 @@ import {
 import {
   MAILBOX_NOT_CONNECTED,
   MAILBOX_RECONNECT_REQUIRED,
+  MAILBOX_TOKEN_EXPIRED,
+  MAILBOX_WRONG_ACCOUNT,
 } from '../mail/graph-mail.service';
 import { MailSenderService } from '../mail/mail-sender.service';
 import type { ProviderCredentials, ProviderResult } from '../mail/mail.types';
@@ -76,10 +79,19 @@ export class SendService {
    * file...), every recipient is still logged as failed so it shows up in
    * the Sent list, History and the dashboard counts.
    */
-  async send(userId: string, dto: SendEmailDto): Promise<SendOutcome> {
+  /**
+   * `graphToken`: for Microsoft 365, the Mail.Send token the browser got from
+   * MSAL (X-Graph-Token header). Without it, a mailbox connected through the
+   * server-side flow is used, if there is one.
+   */
+  async send(
+    userId: string,
+    dto: SendEmailDto,
+    graphToken?: string,
+  ): Promise<SendOutcome> {
     const state = { logged: false };
     try {
-      return await this.sendInner(userId, dto, state);
+      return await this.sendInner(userId, dto, state, graphToken);
     } catch (err) {
       if (!state.logged) await this.logRejected(userId, dto, err);
       throw err;
@@ -124,19 +136,27 @@ export class SendService {
     }
   }
 
-  /** The user's connected Microsoft 365 mailbox, or a clear error saying what to do. */
+  /** The user's own Microsoft 365 mailbox, or a clear error saying what to do. */
   private async userMailbox(
     userId: string,
+    graphToken?: string,
   ): Promise<{ email: string; accessToken: string }> {
     try {
-      return await this.microsoft.getMailbox(userId);
+      return graphToken
+        ? await this.microsoft.mailboxFromBrowserToken(userId, graphToken)
+        : await this.microsoft.getMailbox(userId);
     } catch (err) {
       if (err instanceof MicrosoftAuthError) {
         if (err.code === 'mailbox_not_connected') {
           throw new ConflictException(MAILBOX_NOT_CONNECTED);
         }
         if (err.code === 'reconnect_required') {
-          throw new ConflictException(MAILBOX_RECONNECT_REQUIRED);
+          throw new ConflictException(
+            graphToken ? MAILBOX_TOKEN_EXPIRED : MAILBOX_RECONNECT_REQUIRED,
+          );
+        }
+        if (err.code === 'wrong_account') {
+          throw new ForbiddenException(MAILBOX_WRONG_ACCOUNT);
         }
         if (err.code === 'not_configured') {
           throw new ServiceUnavailableException(
@@ -155,6 +175,7 @@ export class SendService {
     userId: string,
     dto: SendEmailDto,
     state: { logged: boolean },
+    graphToken?: string,
   ): Promise<SendOutcome> {
     let scheduledAtIso: string | undefined;
     if (dto.scheduledAt) {
@@ -174,7 +195,7 @@ export class SendService {
         );
       }
       // Microsoft 365 sends from the signed-in user's own mailbox, never a shared one.
-      const mailbox = await this.userMailbox(userId);
+      const mailbox = await this.userMailbox(userId, graphToken);
       fromEmail = mailbox.email;
       graphAccessToken = mailbox.accessToken;
     }

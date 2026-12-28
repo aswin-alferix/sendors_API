@@ -26,6 +26,7 @@ const idToken = (claims: object) =>
 
 function setup() {
   const users = {
+    findById: jest.fn(),
     findByIdWithMicrosoftTokens: jest.fn(),
     updateMicrosoftTokens: jest.fn(),
     markMailboxReconnectRequired: jest.fn(),
@@ -250,5 +251,87 @@ describe('sanitizeReturnTo', () => {
     [undefined, '/'],
   ])('%s → %s', (input, expected) => {
     expect(sanitizeReturnTo(input)).toBe(expected);
+  });
+});
+
+describe('MicrosoftOAuthService.mailboxFromBrowserToken (SPA sending)', () => {
+  const me = {
+    id: 'oid-1',
+    mail: 'Ada@Contoso.com',
+    userPrincipalName: 'ada@contoso.com',
+  };
+
+  it('returns the mailbox when the token belongs to the signed-in user', async () => {
+    const { service, users } = setup();
+    users.findById.mockResolvedValue({
+      email: 'ada@contoso.com',
+      sso: { oid: 'oid-1', tid: 'tid-1' },
+    });
+    const fetchSpy = mockFetch(200, me);
+    await expect(
+      service.mailboxFromBrowserToken('u1', 'browser-token'),
+    ).resolves.toEqual({
+      email: 'ada@contoso.com',
+      accessToken: 'browser-token',
+    });
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url as string).toContain('graph.microsoft.com/v1.0/me');
+    expect((init!.headers as Record<string, string>).Authorization).toBe(
+      'Bearer browser-token',
+    );
+
+    // Checked once, then cached for the next Bulk Send batch.
+    await service.mailboxFromBrowserToken('u1', 'browser-token');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches by email for users without a Microsoft sign-in', async () => {
+    const { service, users } = setup();
+    users.findById.mockResolvedValue({ email: 'ADA@contoso.com' });
+    mockFetch(200, me);
+    await expect(
+      service.mailboxFromBrowserToken('u1', 't'),
+    ).resolves.toMatchObject({ email: 'ada@contoso.com' });
+  });
+
+  it("refuses a token for someone else's mailbox", async () => {
+    const { service, users } = setup();
+    users.findById.mockResolvedValue({
+      email: 'bob@contoso.com',
+      sso: { oid: 'oid-bob', tid: 'tid-1' },
+    });
+    mockFetch(200, me);
+    await expect(
+      service.mailboxFromBrowserToken('u1', 't'),
+    ).rejects.toMatchObject({ code: 'wrong_account' });
+  });
+
+  it("doesn't reuse a cached token for a different user", async () => {
+    const { service, users } = setup();
+    users.findById.mockResolvedValueOnce({
+      email: 'ada@contoso.com',
+      sso: { oid: 'oid-1', tid: 'tid-1' },
+    });
+    users.findById.mockResolvedValueOnce({
+      email: 'bob@contoso.com',
+      sso: { oid: 'oid-bob', tid: 'tid-1' },
+    });
+    jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify(me), { status: 200 })),
+      );
+    await service.mailboxFromBrowserToken('u1', 't');
+    await expect(
+      service.mailboxFromBrowserToken('u2', 't'),
+    ).rejects.toMatchObject({ code: 'wrong_account' });
+  });
+
+  it('asks for a new sign-in when Graph rejects the token', async () => {
+    const { service } = setup();
+    mockFetch(401, { error: { code: 'InvalidAuthenticationToken' } });
+    await expect(
+      service.mailboxFromBrowserToken('u1', 't'),
+    ).rejects.toMatchObject({ code: 'reconnect_required' });
   });
 });

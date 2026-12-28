@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { MicrosoftAuthError } from '../auth/microsoft/microsoft-oauth.service';
 import { SendService } from './send.service';
 import type { SendEmailDto } from './dto/email.dto';
@@ -29,7 +33,10 @@ describe('SendService', () => {
   const files = { getMany: jest.fn() };
   const credentials = { apiKey: jest.fn() };
   // The signed-in user's own Microsoft 365 mailbox.
-  const microsoft = { getMailbox: jest.fn() };
+  const microsoft = {
+    getMailbox: jest.fn(),
+    mailboxFromBrowserToken: jest.fn(),
+  };
   let service: SendService;
 
   beforeEach(() => {
@@ -59,6 +66,46 @@ describe('SendService', () => {
       files as any,
       credentials as any,
     );
+  });
+
+  it('sends with the token from the browser (SPA sign-in) when one is given', async () => {
+    microsoft.mailboxFromBrowserToken.mockResolvedValue({
+      email: 'aswin@alferix.com',
+      accessToken: 'browser-token',
+    });
+    const out = await service.send('u1', makeDto(), 'browser-token');
+
+    expect(out.status).toBe(200);
+    expect(microsoft.mailboxFromBrowserToken).toHaveBeenCalledWith(
+      'u1',
+      'browser-token',
+    );
+    expect(microsoft.getMailbox).not.toHaveBeenCalled();
+    const [, email, creds] = sender.send.mock.calls[0];
+    expect(email.fromEmail).toBe('aswin@alferix.com');
+    expect(creds.graphAccessToken).toBe('browser-token');
+  });
+
+  it("refuses a browser token for someone else's mailbox (403), and logs it as failed", async () => {
+    microsoft.mailboxFromBrowserToken.mockRejectedValue(
+      new MicrosoftAuthError('wrong_account'),
+    );
+    await expect(
+      service.send('u1', makeDto(), 'other-token'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(emails.log).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed' }),
+    );
+  });
+
+  it('answers 409 (not 401) when the browser token has expired', async () => {
+    microsoft.mailboxFromBrowserToken.mockRejectedValue(
+      new MicrosoftAuthError('reconnect_required'),
+    );
+    await expect(
+      service.send('u1', makeDto(), 'old-token'),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('personalises from contacts and sends from the signed-in user’s own mailbox', async () => {
@@ -143,7 +190,7 @@ describe('SendService', () => {
       new MicrosoftAuthError('mailbox_not_connected'),
     );
     await expect(service.send('u1', makeDto())).rejects.toThrow(
-      /Connect your Microsoft 365 mailbox/,
+      /permission to send from your mailbox/,
     );
     microsoft.getMailbox.mockRejectedValue(
       new MicrosoftAuthError('reconnect_required'),
