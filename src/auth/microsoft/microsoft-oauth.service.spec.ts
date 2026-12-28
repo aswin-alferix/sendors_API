@@ -9,7 +9,7 @@ import {
 
 const env: Record<string, unknown> = {
   TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-  MS_CLIENT_ID: 'client-123',
+  NEXT_PUBLIC_AZURE_CLIENT_ID: 'client-123',
   MS_CLIENT_SECRET: 'secret',
   MS_TENANT_ID: 'common',
   FRONTEND_URL: 'http://localhost:3000',
@@ -87,6 +87,41 @@ describe('MicrosoftOAuthService', () => {
     expect(createHash('sha256').update(state.v).digest('base64url')).toBe(
       params.get('code_challenge'),
     );
+  });
+
+  it('reads the app ID from NEXT_PUBLIC_AZURE_CLIENT_ID, falling back to MS_CLIENT_ID', () => {
+    const { params } = startFlow(setup().service);
+    expect(params.get('client_id')).toBe('client-123');
+
+    const older: Record<string, unknown> = {
+      ...env,
+      NEXT_PUBLIC_AZURE_CLIENT_ID: undefined,
+      MS_CLIENT_ID: 'old-name-id',
+    };
+    const olderConfig = {
+      get: (k: string) => older[k],
+    } as unknown as ConfigService<any, true>;
+    const svc = new MicrosoftOAuthService(olderConfig, cipher, {} as any);
+    expect(svc.isConfigured).toBe(true);
+    expect(startFlow(svc).params.get('client_id')).toBe('old-name-id');
+  });
+
+  it('uses the AZURE_AD_* app and tenant when the MS_* values are unset', () => {
+    const azureOnly: Record<string, unknown> = {
+      TOKEN_ENCRYPTION_KEY: env.TOKEN_ENCRYPTION_KEY,
+      FRONTEND_URL: 'http://localhost:3000',
+      AZURE_AD_CLIENT_ID: 'azure-app',
+      AZURE_AD_CLIENT_SECRET: 'azure-secret',
+      AZURE_AD_TENANT_ID: 'tenant-abc',
+    };
+    const azureConfig = {
+      get: (k: string) => azureOnly[k],
+    } as unknown as ConfigService<any, true>;
+    const svc = new MicrosoftOAuthService(azureConfig, cipher, {} as any);
+    expect(svc.isConfigured).toBe(true);
+    const { url } = svc.createAuthorization('connect', '/settings', 'u1');
+    expect(url).toContain('https://login.microsoftonline.com/tenant-abc/');
+    expect(new URL(url).searchParams.get('client_id')).toBe('azure-app');
   });
 
   it('completes the callback and encrypts tokens', async () => {

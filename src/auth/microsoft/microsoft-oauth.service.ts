@@ -106,9 +106,25 @@ export class MicrosoftOAuthService {
     private readonly cipher: TokenCipherService,
     private readonly users: UsersService,
   ) {
-    this.clientId = config.get('MS_CLIENT_ID', { infer: true });
-    this.clientSecret = config.get('MS_CLIENT_SECRET', { infer: true });
-    this.tenant = config.get('MS_TENANT_ID', { infer: true });
+    // ID and secret must come from the same app: the MS_* pair when its secret
+    // is set, otherwise the AZURE_AD_* pair (the same Nexus-TG app that the
+    // Microsoft login uses).
+    const msSecret = config.get('MS_CLIENT_SECRET', { infer: true });
+    const msClientId =
+      config.get('NEXT_PUBLIC_AZURE_CLIENT_ID', { infer: true }) ??
+      config.get('MS_CLIENT_ID', { infer: true });
+    if (msSecret) {
+      this.clientId = msClientId;
+      this.clientSecret = msSecret;
+    } else {
+      this.clientId =
+        config.get('AZURE_AD_CLIENT_ID', { infer: true }) ?? msClientId;
+      this.clientSecret = config.get('AZURE_AD_CLIENT_SECRET', { infer: true });
+    }
+    this.tenant =
+      config.get('MS_TENANT_ID', { infer: true }) ??
+      config.get('AZURE_AD_TENANT_ID', { infer: true }) ??
+      'common';
     // Default: callback goes through the Next.js /api rewrite so cookies stay first-party.
     this.redirectUri =
       config.get('MS_REDIRECT_URI', { infer: true }) ??

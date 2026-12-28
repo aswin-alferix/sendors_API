@@ -140,7 +140,7 @@ export class SendService {
         }
         if (err.code === 'not_configured') {
           throw new ServiceUnavailableException(
-            'Microsoft 365 sign-in is not configured on the server (MS_CLIENT_ID and MS_CLIENT_SECRET).',
+            'Microsoft 365 sign-in is not configured on the server (AZURE_AD_CLIENT_ID and AZURE_AD_CLIENT_SECRET).',
           );
         }
         throw new BadGatewayException(

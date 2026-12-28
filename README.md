@@ -184,7 +184,8 @@ instead.
 4. API permissions → Microsoft Graph → Delegated: `Mail.Send`,
    `offline_access`, `openid`, `profile`, `email`. Some organisations require
    admin consent for `Mail.Send`.
-5. Put the Application (client) ID in `MS_CLIENT_ID`. Use `common` for
+5. Put the Application (client) ID in `NEXT_PUBLIC_AZURE_CLIENT_ID` (the older
+   name `MS_CLIENT_ID` still works). Use `common` for
    `MS_TENANT_ID` to allow any account, or your tenant ID to restrict sign-in
    to one organisation.
 

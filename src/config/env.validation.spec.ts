@@ -11,7 +11,8 @@ describe('validateEnv', () => {
   it('applies defaults', () => {
     const env = validateEnv(valid);
     expect(env.PORT).toBe(8000);
-    expect(env.MS_TENANT_ID).toBe('common');
+    // Unset: the Microsoft service falls back to AZURE_AD_TENANT_ID, then "common".
+    expect(env.MS_TENANT_ID).toBeUndefined();
   });
 
   it('coerces numeric strings', () => {

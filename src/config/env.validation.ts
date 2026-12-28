@@ -70,7 +70,16 @@ export class EnvironmentVariables {
   @IsString()
   TOKEN_ENCRYPTION_KEY!: string;
 
-  /** Optional: Microsoft SSO and mailbox connection are disabled when unset. */
+  /**
+   * Entra app (client) ID for connecting each user's mailbox: the same app ID
+   * the UI uses. Optional: when this and MS_CLIENT_SECRET are unset, the
+   * AZURE_AD_CLIENT_ID / AZURE_AD_CLIENT_SECRET pair is used instead.
+   */
+  @IsOptional()
+  @IsString()
+  NEXT_PUBLIC_AZURE_CLIENT_ID?: string;
+
+  /** Older name for NEXT_PUBLIC_AZURE_CLIENT_ID, still read if that one is unset. */
   @IsOptional()
   @IsString()
   MS_CLIENT_ID?: string;
@@ -79,8 +88,10 @@ export class EnvironmentVariables {
   @IsString()
   MS_CLIENT_SECRET?: string;
 
+  /** Tenant for connecting mailboxes; falls back to AZURE_AD_TENANT_ID, then "common". */
+  @IsOptional()
   @IsString()
-  MS_TENANT_ID: string = 'common';
+  MS_TENANT_ID?: string;
 
   /** Must match a redirect URI registered on the Entra app (Web platform). */
   @IsOptional()
